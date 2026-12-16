@@ -5,7 +5,6 @@ The fantasy golf pool, rebuilt as a React app on the **`pool-maxxing`** Firebase
 - **`src/`** — the React + TypeScript + Tailwind app (Vite). Pool data lives in two Firestore documents, `golfpool/state` and `golfpool/scores`, shaped like the original app's state so features port over directly.
 - **`legacy/index.html`** — the original single-file app from fantasy-golf-pool.web.app, kept only as the source to port the remaining features from. It isn't built or deployed and still points at the old project.
 - **`firestore.rules`** — signed-in, verified users can read; only admins listed in `admins/{email}` can write.
-- **`database.rules.json`** — keeps the project's unused Realtime Database fully closed.
 
 First-time setup of the Firebase project (sign-in methods, database, starting data, rules) is in [docs/AUTH.md](docs/AUTH.md).
 
@@ -43,6 +42,8 @@ First-time setup of the Firebase project (sign-in methods, database, starting da
 Both modes use the **live** `pool-maxxing` database once you sign in (except `--mock`, which reads `mock/seed.json` after sign-in). The pages are read-only, so browsing is safe.
 
 Plain npm scripts work too: `npm run dev`, `npm test`, `npm run build`.
+
+`npm run test:rules` checks `firestore.rules` against the Firestore emulator (needs Java 11+). CI runs it on every pull request, and the live deploy ships the rules after the site.
 
 `npm run dev:mock` renders a local snapshot instead of the live database: put a file shaped like `{ "golfpool": { "state": …, "scores": … } }` at `mock/seed.json` (git-ignored). Use test access codes in it — never commit real ones.
 

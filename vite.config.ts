@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
-  // Firebase (Firestore + Auth) and MUI are most of the bundle; ~370 kB gzipped is fine here.
-  build: { chunkSizeWarningLimit: 1400 },
+  // Pages load on demand (App.tsx). The main chunk is ~1.23 MB (~380 kB gzipped), mostly Firestore,
+  // MUI and React. The limit sits just above it so new weight gets noticed.
+  build: { chunkSizeWarningLimit: 1260 },
 });

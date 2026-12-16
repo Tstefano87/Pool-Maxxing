@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { collection, doc, getDoc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { SCORES_DOC, STATE_DOC } from '../lib/paths';
 import { decodeKeysDeep } from '../lib/keys';
@@ -9,7 +9,7 @@ import type { Live } from '../domain/types';
 import type { Profile } from '../domain/profile';
 import { teamForEmail } from '../domain/members';
 import { hostedState, type DraftDoc, type EventDoc } from '../domain/hostedState';
-import { PROFILES } from '../lib/profiles';
+import { EMAIL_UIDS, PROFILES } from '../lib/profiles';
 import { EVENTS, fromDoc, POOL_DRAFTS, POOLS, type HostedPool } from '../lib/pools';
 import { useFirebaseUser } from './useAuth';
 
@@ -24,9 +24,11 @@ type PoolValue = {
   loaded: boolean;
   status: Status;
   error: string | null;
-  /** Every account's profile, once loaded (null until then). */
+  /** Your profile plus those of people in your pools, as they load (null until yours has). */
   profiles: Profile[] | null;
-  /** Profile of the pool player with this team name, matched by email. */
+  /** Also load these accounts' profiles (e.g. hosts of public pools you aren't in). */
+  wantProfiles: (uids: string[]) => void;
+  /** Profile of the pool player with this team name (by uid in hosted pools, by email in classic). */
   profileForTeam: (team: string) => Profile | undefined;
   /** Pools you can switch between. */
   choices: PoolChoice[];
@@ -62,7 +64,13 @@ export function PoolProvider({ children }: { children: ReactNode }) {
   const [classicLoaded, setClassicLoaded] = useState(false);
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState<string | null>(null);
-  const [profiles, setProfiles] = useState<Profile[] | null>(null);
+  // Your own profile, live (undefined until loaded, null if you have none yet), and a one-time
+  // fetch of each other profile you need. Profiles can't be listed, only read one by one.
+  const [own, setOwn] = useState<Profile | null | undefined>(undefined);
+  const [cache, setCache] = useState<Record<string, Profile | null>>({});
+  const [extra, setExtra] = useState<string[]>([]);
+  const [emailUid, setEmailUid] = useState<Record<string, string | null>>({});
+  const pending = useRef(new Set<string>());
   const [myPools, setMyPools] = useState<HostedPool[] | null>(null);
   const [draft, setDraft] = useState<DraftDoc | null>(null);
   const [eventDoc, setEventDoc] = useState<EventDoc | null>(null);
@@ -73,7 +81,11 @@ export function PoolProvider({ children }: { children: ReactNode }) {
     setScores(null);
     setClassicLoaded(false);
     setError(null);
-    setProfiles(null);
+    setOwn(undefined);
+    setCache({});
+    setExtra([]);
+    setEmailUid({});
+    pending.current = new Set();
     setMyPools(null);
     if (!readerUid) {
       setStatus('idle');
@@ -92,7 +104,9 @@ export function PoolProvider({ children }: { children: ReactNode }) {
           setScores(decodeKeysDeep(j.golfpool.scores));
           setClassicLoaded(true);
           setStatus('live');
-          setProfiles(j.profiles ?? []);
+          const ps: Profile[] = j.profiles ?? [];
+          setOwn(ps.find((p) => p.uid === readerUid) ?? null);
+          setCache(Object.fromEntries(ps.map((p) => [p.uid, p])));
           setMyPools([]);
         })
         .catch((e) => {
@@ -106,6 +120,13 @@ export function PoolProvider({ children }: { children: ReactNode }) {
       setStatus('error');
       setError(e.message);
     };
+    // Only classic-pool members may read it; for everyone else it's simply absent.
+    const notClassic = (e: Error & { code?: string }) => {
+      if (e.code !== 'permission-denied') return onErr(e);
+      setRaw(null);
+      setClassicLoaded(true);
+      setStatus('live');
+    };
     const offs = [
       onSnapshot(
         doc(db, ...STATE_DOC),
@@ -115,10 +136,14 @@ export function PoolProvider({ children }: { children: ReactNode }) {
           setClassicLoaded(true);
           setStatus(snap.metadata.fromCache ? 'offline' : 'live');
         },
-        onErr,
+        notClassic,
       ),
-      onSnapshot(doc(db, ...SCORES_DOC), (snap) => setScores(snap.exists() ? (snap.data() as Scores) : null), onErr),
-      onSnapshot(collection(db, PROFILES), (snap) => setProfiles(snap.docs.map((d) => d.data() as Profile)), onErr),
+      onSnapshot(
+        doc(db, ...SCORES_DOC),
+        (snap) => setScores(snap.exists() ? (snap.data() as Scores) : null),
+        (e: Error & { code?: string }) => (e.code === 'permission-denied' ? setScores(null) : onErr(e)),
+      ),
+      onSnapshot(doc(db, PROFILES, readerUid), (snap) => setOwn(snap.exists() ? (snap.data() as Profile) : null), onErr),
       onSnapshot(
         query(collection(db, POOLS), where('memberUids', 'array-contains', readerUid)),
         (snap) => setMyPools(snap.docs.map((d) => fromDoc(d.id, d.data()))),
@@ -135,6 +160,41 @@ export function PoolProvider({ children }: { children: ReactNode }) {
     return S;
   }, [raw, scores]);
   const classicTeam = fbUser ? teamForEmail(classic, fbUser.email) : null;
+  const myEmail = (fbUser?.email || '').toLowerCase();
+
+  // Publish email -> uid once per session, so classic-pool teams (keyed by email) find your profile.
+  useEffect(() => {
+    if (!readerUid || !myEmail || import.meta.env.VITE_MOCK_URL) return;
+    const ref = doc(db, EMAIL_UIDS, myEmail);
+    getDoc(ref)
+      .then((s) => (s.data()?.uid === readerUid ? null : setDoc(ref, { uid: readerUid })))
+      .catch((e) => console.error('[pool] email link', e));
+  }, [readerUid, myEmail]);
+
+  // Classic teams -> uids.
+  const classicEmails = useMemo(
+    () => [...new Set(Object.values(classic.users || {}).map((u) => (u?.email || '').trim().toLowerCase()).filter(Boolean))],
+    [classic],
+  );
+  useEffect(() => {
+    if (!readerUid) return;
+    for (const em of classicEmails) {
+      if (em in emailUid || pending.current.has('e:' + em)) continue;
+      pending.current.add('e:' + em);
+      if (em === myEmail) {
+        setEmailUid((m) => ({ ...m, [em]: readerUid }));
+        continue;
+      }
+      getDoc(doc(db, EMAIL_UIDS, em))
+        .then((s) => setEmailUid((m) => ({ ...m, [em]: (s.data()?.uid as string) ?? null })))
+        .catch(() => setEmailUid((m) => ({ ...m, [em]: null })));
+    }
+  }, [readerUid, classicEmails, emailUid, myEmail]);
+
+  const wantProfiles = useCallback(
+    (uids: string[]) => setExtra((x) => (uids.some((u) => !x.includes(u)) ? [...new Set([...x, ...uids])] : x)),
+    [],
+  );
   const classicAdmin = !!(classicTeam && classic.users[classicTeam]?.isAdmin);
 
   // Finished pools go last; otherwise soonest draft first.
@@ -181,6 +241,33 @@ export function PoolProvider({ children }: { children: ReactNode }) {
     );
   }, [eventId]);
 
+  // Fetch each profile you need once: people in your pools, classic teammates, and any asked for.
+  const neededUids = useMemo(() => {
+    const s = new Set<string>(extra);
+    for (const p of myPools ?? []) p.memberUids.forEach((u) => s.add(u));
+    draft?.order.forEach((u) => s.add(u));
+    Object.values(emailUid).forEach((u) => u && s.add(u));
+    if (readerUid) s.delete(readerUid);
+    return [...s];
+  }, [extra, myPools, draft, emailUid, readerUid]);
+  useEffect(() => {
+    if (!readerUid || import.meta.env.VITE_MOCK_URL) return;
+    for (const u of neededUids) {
+      if (u in cache || pending.current.has(u)) continue;
+      pending.current.add(u);
+      getDoc(doc(db, PROFILES, u))
+        .then((s) => setCache((c) => ({ ...c, [u]: s.exists() ? (s.data() as Profile) : null })))
+        .catch(() => setCache((c) => ({ ...c, [u]: null })));
+    }
+  }, [readerUid, neededUids, cache]);
+  const profiles = useMemo(
+    () =>
+      own === undefined
+        ? null
+        : [own, ...Object.values(cache).filter((p) => p?.uid !== own?.uid)].filter((p): p is Profile => !!p),
+    [own, cache],
+  );
+
   const pool = useMemo(() => {
     if (currentId === CLASSIC) return new Pool(classic);
     if (hosted) return new Pool(hostedState(hosted, draft, eventDoc, profiles));
@@ -188,9 +275,13 @@ export function PoolProvider({ children }: { children: ReactNode }) {
   }, [currentId, classic, hosted, draft, eventDoc, profiles]);
 
   const profileForTeam = useMemo(() => {
-    const byEmail = new Map((profiles || []).map((p) => [p.email.toLowerCase(), p]));
-    return (team: string) => byEmail.get((pool.S.users[team]?.email || '').trim().toLowerCase());
-  }, [profiles, pool]);
+    const byUid = new Map((profiles || []).map((p) => [p.uid, p]));
+    return (team: string) => {
+      const u = pool.S.users[team];
+      const uid = u?.uid ?? emailUid[(u?.email || '').trim().toLowerCase()];
+      return uid ? byUid.get(uid) : undefined;
+    };
+  }, [profiles, pool, emailUid]);
 
   const choices = useMemo<PoolChoice[]>(() => {
     const out: PoolChoice[] = [];
@@ -216,6 +307,7 @@ export function PoolProvider({ children }: { children: ReactNode }) {
         status,
         error,
         profiles,
+        wantProfiles,
         profileForTeam,
         choices,
         currentId,

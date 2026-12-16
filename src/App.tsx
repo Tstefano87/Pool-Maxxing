@@ -1,22 +1,23 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { PoolProvider } from './hooks/usePool';
 import { AuthProvider } from './hooks/useAuth';
 import { MuiProvider } from './theme/MuiProvider';
 import { AppShell } from './components/AppShell';
-import { RequireAdmin, RequireAuth, RequirePool } from './components/guards';
+import { Loading, RequireAdmin, RequireAuth, RequirePool } from './components/guards';
 import LoginPage from './pages/LoginPage';
 import StandingsPage from './pages/StandingsPage';
-import TournamentPage from './pages/TournamentPage';
-import MyTeamPage from './pages/MyTeamPage';
-import HistoryPage from './pages/HistoryPage';
-import SettingsPage from './pages/SettingsPage';
-import HelpPage from './pages/HelpPage';
-import ComingSoonPage from './pages/ComingSoonPage';
-import ProfilePage from './pages/ProfilePage';
-import PoolsPage from './pages/PoolsPage';
-import DraftPage from './pages/DraftPage';
-import CreatePoolPage from './pages/CreatePoolPage';
-import EditProfilePage from './pages/EditProfilePage';
+const TournamentPage = lazy(() => import('./pages/TournamentPage'));
+const MyTeamPage = lazy(() => import('./pages/MyTeamPage'));
+const HistoryPage = lazy(() => import('./pages/HistoryPage'));
+const SettingsPage = lazy(() => import('./pages/SettingsPage'));
+const HelpPage = lazy(() => import('./pages/HelpPage'));
+const ComingSoonPage = lazy(() => import('./pages/ComingSoonPage'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage'));
+const PoolsPage = lazy(() => import('./pages/PoolsPage'));
+const DraftPage = lazy(() => import('./pages/DraftPage'));
+const CreatePoolPage = lazy(() => import('./pages/CreatePoolPage'));
+const EditProfilePage = lazy(() => import('./pages/EditProfilePage'));
 
 export default function App() {
   return (
@@ -24,6 +25,7 @@ export default function App() {
     <AuthProvider>
       <PoolProvider>
         <BrowserRouter>
+          <Suspense fallback={<Loading label="Loading…" />}>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route element={<RequireAuth><AppShell /></RequireAuth>}>
@@ -42,6 +44,7 @@ export default function App() {
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          </Suspense>
         </BrowserRouter>
       </PoolProvider>
     </AuthProvider>

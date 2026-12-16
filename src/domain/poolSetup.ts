@@ -10,8 +10,8 @@ import type { Slot } from './draft';
 export const MAX_HOSTED_POOLS = 5;
 /** Public pools stop taking members this long before the draft. */
 export const PUBLIC_JOIN_CUTOFF_MS = 60 * 60 * 1000;
-/** About when the first tee time goes off on a Thursday (7:00 a.m. Eastern). */
-const FIRST_TEE_UTC = 'T11:00:00Z';
+/** No later than any event's first Thursday tee time (Scotland's start about 05:30 UTC). */
+const FIRST_TEE_UTC = 'T05:00:00Z';
 /** Events run Thursday to Sunday; a pool can be closed once the Monday after has passed. */
 const EVENT_DAYS = 4;
 
@@ -80,7 +80,12 @@ export type PoolSetup = {
   dailyCount: number;
   tiebreakers: Tiebreak[];
   visibility: Visibility;
+  /** Optional entry fee per member, in dollars. The app only records it; money changes hands outside the app. */
+  buyIn: number | null;
 };
+
+/** Matches the cap in firestore.rules. */
+export const MAX_BUY_IN = 10_000;
 
 export const defaultSetup = (eventId = ''): PoolSetup => ({
   name: '',
@@ -95,8 +100,10 @@ export const defaultSetup = (eventId = ''): PoolSetup => ({
   purse: null,
   madeCutPoints: 0,
   dailyCount: 4,
-  tiebreakers: ['guess', 'playoff'],
+  // shortcut: 'guess' needs a place for members to enter guesses; offer it once that exists.
+  tiebreakers: ['playoff'],
   visibility: 'private',
+  buyIn: null,
 });
 
 export type SetupErrors = Partial<Record<keyof PoolSetup, string>>;
@@ -131,6 +138,8 @@ export function validatePoolSetup(f: PoolSetup, event: TourEvent | null, now = n
     e.dailyCount = `Count between 1 and ${f.teamSize} scores per round.`;
   if (f.scoring === 'earnings' && f.purse != null && (!(f.purse > 0) || f.purse > 100_000_000))
     e.purse = 'Enter the purse in dollars, for example 20000000.';
+  if (f.buyIn != null && (!(f.buyIn > 0) || f.buyIn > MAX_BUY_IN || Math.round(f.buyIn * 100) !== f.buyIn * 100))
+    e.buyIn = 'Enter an amount up to $' + MAX_BUY_IN.toLocaleString() + ', or leave it blank.';
   if (f.scoring === 'points' && (!Number.isFinite(f.madeCutPoints) || f.madeCutPoints < 0 || f.madeCutPoints > 100))
     e.madeCutPoints = 'Use 0 to 100 points.';
   return e;

@@ -6,7 +6,6 @@ export type Profile = {
   firstName: string;
   lastName: string;
   username: string; // lowercase; can't be changed after sign-up
-  email: string;
   photoUrl: string | null;
 };
 

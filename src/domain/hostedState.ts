@@ -71,12 +71,10 @@ export function hostedState(
   const names = memberNames(draft?.order ?? pool.memberUids, profiles);
   // Members who joined but aren't in the draft (shouldn't happen once joining closes) still show.
   for (const [u, n] of Object.entries(memberNames(pool.memberUids, profiles))) if (!names[u]) names[u] = n;
-  const byUid = new Map((profiles || []).map((p) => [p.uid, p]));
-
   const users: PoolState['users'] = {};
   const teams: PoolState['teams'] = {};
   for (const [uid, name] of Object.entries(names)) {
-    users[name] = { code: '', email: byUid.get(uid)?.email ?? '', inDraft: true };
+    users[name] = { code: '', uid, inDraft: true };
     teams[name] = { picks: (draft?.picks ?? []).filter((p) => p.uid === uid).map((p) => p.golfer), wc: {} };
   }
   const draftPicks: Record<string, string> = {};

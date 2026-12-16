@@ -56,6 +56,7 @@ export type HostedPool = {
   draftOrder: DraftOrderMethod;
   scoring: Scoring;
   visibility: Visibility;
+  buyIn: number | null;
   /** Only members can read a private pool, so only they see its code. */
   accessCode: string | null;
   memberUids: string[];
@@ -74,6 +75,7 @@ export function fromDoc(id: string, d: any): HostedPool {
     draftAt: date(d.draftAt),
     joinClosesAt: date(d.joinClosesAt),
     accessCode: d.accessCode ?? null,
+    buyIn: d.buyIn ?? null,
     memberUids: d.memberUids ?? [],
   };
 }
@@ -109,6 +111,7 @@ export async function createPool(setup: PoolSetup, event: TourEvent, uid: string
       draftOrder: setup.draftOrder,
       scoring: toScoring(setup),
       visibility: setup.visibility,
+      buyIn: setup.buyIn,
       accessCode,
       memberUids: [uid],
       status: 'open',

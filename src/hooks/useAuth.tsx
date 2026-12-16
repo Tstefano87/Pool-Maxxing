@@ -4,6 +4,7 @@ import {
   browserLocalPersistence,
   browserSessionPersistence,
   createUserWithEmailAndPassword,
+  deleteUser,
   getRedirectResult,
   onAuthStateChanged,
   sendEmailVerification,
@@ -21,7 +22,8 @@ import { authContinueUrl } from '../lib/hosts';
 import { usePool } from './usePool';
 import { teamForEmail } from '../domain/members';
 import { fullName, type Profile, type ProfileFields } from '../domain/profile';
-import { createProfile, isUsernameAvailable, updateProfileFields } from '../lib/profiles';
+import { createProfile, deleteProfileData, isUsernameAvailable, updateProfileFields } from '../lib/profiles';
+import { hostedActiveCount, leavePool, listMyPools } from '../lib/pools';
 
 // Firebase Authentication replaces the legacy "pick your name + access code" login.
 // An account maps to a pool player through the email saved on that player.
@@ -52,6 +54,9 @@ type FirebaseUserValue = {
   resendVerification: () => Promise<void>;
   checkVerified: () => Promise<boolean>;
   logout: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
+  /** Why a Google sign-in by redirect failed, if it did. */
+  redirectError: unknown;
 };
 
 const AuthContext = createContext<FirebaseUserValue | null>(null);
@@ -61,12 +66,13 @@ const AuthContext = createContext<FirebaseUserValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [redirectError, setRedirectError] = useState<unknown>(null);
   // user.reload() mutates the same object, so bump this to re-render after it.
   const [, setTick] = useState(0);
 
   useEffect(() => {
     // Surface errors from a Google redirect sign-in (used when popups are blocked).
-    getRedirectResult(auth).catch(() => {});
+    getRedirectResult(auth).catch(setRedirectError);
     return onAuthStateChanged(auth, (u) => {
       setFbUser(u);
       setAuthReady(true);
@@ -87,7 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const user = cred.user;
     await setAuthDisplayName(user, { displayName: fullName(f) }).catch(() => {});
     try {
-      await createProfile(user.uid, user.email || f.email.trim(), { ...f, photoUrl: null });
+      await createProfile(user.uid, { ...f, photoUrl: null });
     } catch (e) {
       // Rare (the name was taken a moment ago): the account exists, so they'll pick a
       // username on the "Finish your profile" step after verifying.
@@ -98,8 +104,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const completeProfile = useCallback(async (f: ProfileFields) => {
     const u = auth.currentUser;
-    if (!u?.email) throw new Error('Not signed in');
-    await createProfile(u.uid, u.email, f);
+    if (!u) throw new Error('Not signed in');
+    await createProfile(u.uid, f);
   }, []);
 
   const saveProfile = useCallback(async (f: Pick<ProfileFields, 'firstName' | 'lastName' | 'photoUrl'>) => {
@@ -107,6 +113,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!u) throw new Error('Not signed in');
     await updateProfileFields(u.uid, f);
     await setAuthDisplayName(u, { displayName: fullName(f) }).catch(() => {});
+  }, []);
+
+  // Firebase only deletes a sign-in made in the last few minutes, so check before touching any data.
+  const deleteAccount = useCallback(async () => {
+    const u = auth.currentUser;
+    if (!u) throw new Error('Not signed in');
+    const fail = (code: string) => Object.assign(new Error(code), { code });
+    if (!(Date.now() - Date.parse(u.metadata.lastSignInTime || '') < 4 * 60_000)) throw fail('app/recent-login');
+    if ((await hostedActiveCount(u.uid)) > 0) throw fail('app/still-hosting');
+    for (const p of await listMyPools(u.uid)) if (p.status === 'open' && p.hostUid !== u.uid) await leavePool(p.id, u.uid);
+    await deleteProfileData(u.uid, u.email || '');
+    await deleteUser(u);
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
@@ -158,6 +176,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         signInWithGoogle,
         sendReset,
         resendVerification,
+        redirectError,
+        deleteAccount,
         checkVerified,
         logout,
       }}
@@ -236,6 +256,11 @@ export function authMessage(e: unknown): string {
       return 'This sign-in method isn’t turned on yet. Ask the admin to enable it in Firebase.';
     case 'auth/unauthorized-domain':
       return 'Sign-in isn’t allowed from this address yet. Ask the admin to add it in Firebase.';
+    case 'app/recent-login':
+    case 'auth/requires-recent-login':
+      return 'For your security, sign out and sign back in, then delete your account within a few minutes.';
+    case 'app/still-hosting':
+      return "You're still hosting pools. Delete or close them on the Pools page first.";
     case 'app/username-taken':
       return 'That username is taken. Try another.';
     case 'app/host-limit':

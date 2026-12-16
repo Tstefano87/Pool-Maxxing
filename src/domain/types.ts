@@ -7,6 +7,8 @@ export type User = {
   isAdmin?: boolean;
   inDraft?: boolean;
   email?: string;
+  /** Hosted pools only: the member's account, to find their profile. */
+  uid?: string;
   /** Tie-breaker: this user's guess of the winning score to par (e.g. -14). */
   tbGuess?: number | null;
 };

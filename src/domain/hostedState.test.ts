@@ -4,7 +4,7 @@ import { Pool } from './pool';
 import type { Profile } from './profile';
 
 const prof = (uid: string, firstName: string, lastName: string, username: string): Profile => ({
-  uid, firstName, lastName, username, email: username + '@x.test', photoUrl: null,
+  uid, firstName, lastName, username, photoUrl: null,
 });
 const profiles = [prof('a', 'Ann', 'Lee', 'ann'), prof('b', 'Bob', 'Ray', 'bob'), prof('c', 'Ann', 'Lee', 'ann2')];
 const pool = {
@@ -34,7 +34,7 @@ describe('hosted pools', () => {
     expect(S.teams['Bob Ray'].picks).toEqual(['G1']);
     expect(Object.keys(S.users)).toEqual(['Bob Ray', 'Ann Lee']);
     expect(S.draftOrder).toEqual(['Bob Ray', 'Ann Lee']);
-    expect(S.users['Ann Lee'].email).toBe('ann@x.test');
+    expect(S.users['Ann Lee'].uid).toBe('a');
     expect(S.tournInfo).toMatchObject({ pool: 'Augusta crew', tournament: 'Masters Tournament', year: '2027' });
     expect(S.scoring.teamSize).toBe(2);
     expect(new Pool(S).playerScore('G1').total).toBe(-8);

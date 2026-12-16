@@ -1,12 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextField } from '@mui/material';
+import { DeleteRounded } from '@mui/icons-material';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { authMessage, useAuth } from '../hooks/useAuth';
 import { fullName, validateProfile, type ProfileErrors } from '../domain/profile';
 
 export default function EditProfilePage() {
-  const { session, saveProfile } = useAuth();
+  const { session, saveProfile, deleteAccount, logout } = useAuth();
   const navigate = useNavigate();
   const p = session!.profile;
   const initial = { firstName: p.firstName, lastName: p.lastName, photoUrl: p.photoUrl || '' };
@@ -15,6 +16,9 @@ export default function EditProfilePage() {
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteErr, setDeleteErr] = useState<{ text: string; relogin: boolean } | null>(null);
   const dirty = JSON.stringify(form) !== JSON.stringify(initial);
 
   const set = (k: keyof typeof form, v: string) => {
@@ -35,6 +39,17 @@ export default function EditProfilePage() {
     } catch (e) {
       setErr(authMessage(e));
       setSaving(false);
+    }
+  }
+
+  async function removeAccount() {
+    setDeleting(true);
+    setDeleteErr(null);
+    try {
+      await deleteAccount(); // signing out happens on its own, which leaves this page
+    } catch (e: any) {
+      setDeleteErr({ text: authMessage(e), relogin: e?.code === 'app/recent-login' || e?.code === 'auth/requires-recent-login' });
+      setDeleting(false);
     }
   }
 
@@ -69,7 +84,7 @@ export default function EditProfilePage() {
               helperText={errs.lastName}
             />
             <div className="sm:col-span-2">
-              <TextField label="Email" value={p.email} disabled helperText="The email you sign in with." />
+              <TextField label="Email" value={session!.email} disabled helperText="The email you sign in with." />
             </div>
           </div>
         </div>
@@ -77,6 +92,17 @@ export default function EditProfilePage() {
       </section>
 
       {err && <Alert severity="error" variant="outlined" sx={{ mt: 3 }}>{err}</Alert>}
+
+      <section className="card mt-8 border-red/40 p-6">
+        <h2 className="text-base font-semibold">Delete account</h2>
+        <p className="mt-1 text-sm text-gray-l">
+          Your profile and sign-in are removed, and you leave any pools that haven't drafted yet. Pools you've already
+          drafted in keep your picks. This can't be undone.
+        </p>
+        <Button color="error" variant="outlined" startIcon={<DeleteRounded />} sx={{ mt: 2 }} onClick={() => setConfirmDelete(true)}>
+          Delete account
+        </Button>
+      </section>
 
       <div className="fixed inset-x-0 bottom-[calc(57px+env(safe-area-inset-bottom))] z-20 border-t border-line bg-bg2/95 px-4 py-3 backdrop-blur lg:bottom-0 lg:left-[260px]">
         <div className="mx-auto flex max-w-2xl items-center justify-end gap-2">
@@ -94,6 +120,23 @@ export default function EditProfilePage() {
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button color="inherit" onClick={() => setConfirmDiscard(false)}>Keep editing</Button>
           <Button color="error" variant="contained" onClick={() => navigate('/profile')}>Discard changes</Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={confirmDelete} onClose={() => !deleting && setConfirmDelete(false)}>
+        <DialogTitle>Delete your account?</DialogTitle>
+        <DialogContent>
+          This permanently deletes <b>@{p.username}</b> and signs you out. You can't undo this.
+          {deleteErr && <Alert severity="error" variant="outlined" sx={{ mt: 2 }}>{deleteErr.text}</Alert>}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button color="inherit" disabled={deleting} onClick={() => setConfirmDelete(false)}>Cancel</Button>
+          {deleteErr?.relogin ? (
+            <Button variant="contained" onClick={() => logout()}>Sign out</Button>
+          ) : (
+            <Button color="error" variant="contained" disabled={deleting} onClick={removeAccount}>
+              {deleting ? 'Deleting…' : 'Yes, delete account'}
+            </Button>
+          )}
         </DialogActions>
       </Dialog>
     </form>

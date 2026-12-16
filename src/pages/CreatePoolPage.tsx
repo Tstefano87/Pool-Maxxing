@@ -168,6 +168,16 @@ export default function CreatePoolPage() {
             ]}
           />
         </div>
+        <TextField
+          label="Buy-in (optional)"
+          type="number"
+          value={f.buyIn ?? ''}
+          onChange={(e) => set('buyIn', e.target.value === '' ? null : Number(e.target.value))}
+          error={!!errs.buyIn}
+          helperText={errs.buyIn || 'Per member. Shown on the pool so everyone knows the stakes. Collect it outside the app.'}
+          slotProps={{ input: { startAdornment: <InputAdornment position="start">$</InputAdornment> }, htmlInput: { min: 1, max: 10000, step: 5 } }}
+          sx={{ maxWidth: { sm: 240 } }}
+        />
       </Section>
 
       <Section title="Draft">
@@ -305,10 +315,6 @@ export default function CreatePoolPage() {
 
       <Section title="Tie-breakers" sub="Tried in this order. Teams still tied share the place and split its payout.">
         <FormGroup>
-          <FormControlLabel
-            control={<Checkbox checked={f.tiebreakers.includes('guess')} onChange={() => toggleTb('guess')} />}
-            label="Closest guess of the winning score"
-          />
           <FormControlLabel
             control={<Checkbox checked={f.tiebreakers.includes('playoff')} onChange={() => toggleTb('playoff')} />}
             label="Scorecard playoff: best golfer against best golfer, then second against second"

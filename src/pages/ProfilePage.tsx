@@ -58,7 +58,7 @@ export default function ProfilePage() {
         <dl className="relative mt-6 grid gap-5 border-t border-line pt-6 sm:grid-cols-2">
           <div>
             <dt className="text-gray-l">Email</dt>
-            <dd className="truncate font-semibold">{p.email}</dd>
+            <dd className="truncate font-semibold">{session.email}</dd>
           </div>
           <div>
             <dt className="text-gray-l">Team</dt>

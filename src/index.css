@@ -97,11 +97,7 @@
   .card { @apply overflow-hidden rounded-[10px] border border-line bg-bg2 shadow-card; }
   .card-hd { @apply flex flex-wrap items-center justify-between gap-2 border-b border-line bg-bg3 px-4 py-2.5; }
   .card-hd h2 { @apply font-display text-lg tracking-wide text-gold; }
-  .btn { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md bg-green px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-green-l disabled:cursor-not-allowed disabled:opacity-50; }
   .btn-ghost { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-tint px-3 py-1.5 text-xs text-gray-l transition-colors hover:bg-tint-hi hover:text-cream; }
-  .field { @apply w-full rounded-md border border-line bg-tint px-3 py-2 text-cream outline-none focus:border-gold; }
-  .field option { @apply bg-bg2 text-cream; }
-  .label { @apply mb-1 block text-xs text-gray-l; }
   .chip { @apply inline-block max-w-full truncate rounded border border-line bg-tint px-1.5 py-0.5 text-xs leading-tight; }
   .badge { @apply inline-flex min-w-7 items-center justify-center rounded px-1.5 py-0.5 font-mono text-xs; }
 }

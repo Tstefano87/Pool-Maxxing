@@ -27,7 +27,7 @@ export default function LoginPage() {
 }
 
 function SignedOut() {
-  const { signIn, signUp, signInWithGoogle, sendReset } = useAuth();
+  const { signIn, signUp, signInWithGoogle, sendReset, redirectError } = useAuth();
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [firstName, setFirstName] = useState('');
@@ -40,6 +40,9 @@ function SignedOut() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (redirectError) setErr(authMessage(redirectError));
+  }, [redirectError]);
 
   const go = (m: Mode) => {
     setMode(m);

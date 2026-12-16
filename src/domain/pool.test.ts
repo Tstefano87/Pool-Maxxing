@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Pool, splitPlaces } from './pool';
 import { defaultState, mergeState } from './state';
 import { buildSnake } from './draft';
-import { decodeKeysDeep, encodeKeysDeep } from '../lib/keys';
+import { decodeKeysDeep } from '../lib/keys';
 import { fmtScore } from './format';
 
 function poolWith(overrides: Record<string, any>) {
@@ -122,10 +122,8 @@ describe('scoring (ported from legacy)', () => {
 });
 
 describe('state + keys', () => {
-  it('round-trips encoded keys', () => {
-    const v = { 'J.J. Spaun': { 'a/b': 1 }, list: ['x.y'] };
-    expect(decodeKeysDeep(encodeKeysDeep(v))).toEqual(v);
-    expect(Object.keys(encodeKeysDeep<any>(v))[0]).toBe('J%2EJ%2E Spaun');
+  it('decodes legacy percent-encoded keys', () => {
+    expect(decodeKeysDeep({ 'J%2EJ%2E Spaun': { 'a%2Fb': 1 }, list: ['x.y'] })).toEqual({ 'J.J. Spaun': { 'a/b': 1 }, list: ['x.y'] });
   });
 
   it('restores array-shaped wc and bonuses from Firebase', () => {

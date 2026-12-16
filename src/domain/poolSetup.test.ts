@@ -33,6 +33,12 @@ describe('pool setup', () => {
     expect(validatePoolSetup(valid, masters, soon).draftLocal).toMatch(/an hour/);
   });
 
+  it('takes an optional buy-in in dollars and cents', () => {
+    expect(validatePoolSetup({ ...valid, buyIn: null }, masters, now).buyIn).toBeUndefined();
+    expect(validatePoolSetup({ ...valid, buyIn: 25.5 }, masters, now).buyIn).toBeUndefined();
+    for (const bad of [0, -5, 10_001, 12.345]) expect(validatePoolSetup({ ...valid, buyIn: bad }, masters, now).buyIn).toBeTruthy();
+  });
+
   it('checks counted golfers against team size', () => {
     expect(validatePoolSetup({ ...valid, scoresCount: 7 }, masters, now).scoresCount).toBeTruthy();
     expect(validatePoolSetup({ ...valid, scoring: 'dailyBest', dailyCount: 0 }, masters, now).dailyCount).toBeTruthy();
@@ -73,6 +79,6 @@ describe('pool setup', () => {
     const list = upcomingEvents(new Date('2027-04-09T00:00:00Z'));
     expect(list.some((e) => e.name === 'Masters Tournament')).toBe(false);
     expect(list[0].start >= '2027-04-09').toBe(true);
-    expect(eventStartsAt(masters).toISOString()).toBe('2027-04-08T11:00:00.000Z');
+    expect(eventStartsAt(masters).toISOString()).toBe('2027-04-08T05:00:00.000Z');
   });
 });

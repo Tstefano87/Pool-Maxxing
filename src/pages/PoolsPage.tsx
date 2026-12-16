@@ -60,9 +60,12 @@ function CopyCode({ code }: { code: string }) {
 
 type Confirm = { pool: HostedPool; action: 'delete' | 'leave' | 'close' } | null;
 
+const buyInText = (p: HostedPool) =>
+  p.buyIn ? ' · ' + p.buyIn.toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: p.buyIn % 1 ? 2 : 0 }) + ' buy-in' : '';
+
 export default function PoolsPage() {
   const { fbUser } = useAuth();
-  const { profiles, select, currentId } = usePool();
+  const { profiles, wantProfiles, select, currentId } = usePool();
   const navigate = useNavigate();
   const openPool = (id: string, to = '/') => {
     select(id);
@@ -94,6 +97,7 @@ export default function PoolsPage() {
     }
   }, [uid]);
   useEffect(() => void load(), [load]);
+  useEffect(() => wantProfiles((open ?? []).map((p) => p.hostUid)), [open, wantProfiles]);
 
   const hostName = (p: HostedPool) => {
     if (p.hostUid === uid) return 'You';
@@ -181,7 +185,7 @@ export default function PoolsPage() {
                       {p.status === 'done' && <Chip size="small" label="Finished" variant="outlined" />}
                     </div>
                     <p className="text-gray-l">
-                      {p.eventName} · Draft {when(p.draftAt)}
+                      {p.eventName} · Draft {when(p.draftAt)}{buyInText(p)}
                     </p>
                     <p className="mt-1 text-sm text-gray-l">
                       {scoringLabel(p)} · {DRAFT_TYPES[p.draftType]?.label ?? p.draftType} draft ·{' '}
@@ -261,7 +265,7 @@ export default function PoolsPage() {
                     <h3 className="flex items-center gap-2 font-display text-2xl leading-tight text-cream">
                       <PublicRounded fontSize="small" className="text-gray-l" /> {p.name}
                     </h3>
-                    <p className="text-gray-l">{p.eventName} · Draft {when(p.draftAt)}</p>
+                    <p className="text-gray-l">{p.eventName} · Draft {when(p.draftAt)}{buyInText(p)}</p>
                     <p className="mt-1 text-sm text-gray-l">
                       {scoringLabel(p)} · {p.memberUids.length} {p.memberUids.length === 1 ? 'member' : 'members'} · Host: {hostName(p)}
                       {w.closes && ` · Joining closes ${when(w.closes)}`}
