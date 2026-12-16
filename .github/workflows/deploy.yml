@@ -1,0 +1,41 @@
+# Every push to master (including merged pull requests) is tested, built and deployed
+# to the live site, https://pool-maxxing.web.app.
+name: Deploy to live
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch: # allow a manual redeploy from the Actions tab
+
+permissions:
+  contents: read
+
+# Never run two live deploys at once; a newer push waits for the running one.
+concurrency:
+  group: deploy-live
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://pool-maxxing.web.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_POOL_MAXXING }}
+          projectId: pool-maxxing
+          channelId: live

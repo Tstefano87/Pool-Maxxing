@@ -1,0 +1,13 @@
+{
+  "name": "GolfPool Pro",
+  "short_name": "GolfPool",
+  "description": "Fantasy Golf Pool",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0d1a10",
+  "theme_color": "#0d1a10",
+  "icons": [
+    { "src": "/logo-mark.png", "sizes": "1254x1254", "type": "image/png", "purpose": "any" }
+  ]
+}

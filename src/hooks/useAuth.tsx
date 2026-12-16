@@ -1,0 +1,202 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  GoogleAuthProvider,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  createUserWithEmailAndPassword,
+  getRedirectResult,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  type User,
+} from 'firebase/auth';
+import { auth } from '../lib/firebase';
+import { authContinueUrl } from '../lib/hosts';
+import { usePool } from './usePool';
+import { teamForEmail } from '../domain/members';
+
+// Firebase Authentication replaces the legacy "pick your name + access code" login.
+// An account maps to a pool player through the email saved on that player.
+//
+// Gates, in order:
+//   signedOut  → no Firebase user
+//   unverified → email/password account whose email link hasn't been clicked yet
+//   noTeam     → signed in, but no player has this email
+//   ready      → session available
+//   error      → signed in and verified, but the pool data couldn't be read
+//
+// database.rules.json only lets verified, signed-in users read the pool, so the roster
+// can't be checked before an account exists: a new account learns whether it matches a
+// player only after verifying its email.
+
+export type AuthStatus = 'loading' | 'signedOut' | 'unverified' | 'noTeam' | 'ready' | 'error';
+export type Session = { uid: string; email: string; user: string; isAdmin: boolean };
+
+type FirebaseUserValue = {
+  fbUser: User | null;
+  authReady: boolean;
+  signIn: (email: string, password: string, remember: boolean) => Promise<void>;
+  signUp: (email: string, password: string) => Promise<void>;
+  signInWithGoogle: () => Promise<void>;
+  sendReset: (email: string) => Promise<void>;
+  resendVerification: () => Promise<void>;
+  checkVerified: () => Promise<boolean>;
+  logout: () => Promise<void>;
+};
+
+const AuthContext = createContext<FirebaseUserValue | null>(null);
+
+/** Where links in verification / reset emails send people back to. */
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [fbUser, setFbUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  // user.reload() mutates the same object, so bump this to re-render after it.
+  const [, setTick] = useState(0);
+
+  useEffect(() => {
+    // Surface errors from a Google redirect sign-in (used when popups are blocked).
+    getRedirectResult(auth).catch(() => {});
+    return onAuthStateChanged(auth, (u) => {
+      setFbUser(u);
+      setAuthReady(true);
+    });
+  }, []);
+
+  const signIn = useCallback(async (email: string, password: string, remember: boolean) => {
+    await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
+    await signInWithEmailAndPassword(auth, email.trim(), password);
+  }, []);
+
+  const signUp = useCallback(async (email: string, password: string) => {
+    await setPersistence(auth, browserLocalPersistence);
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    await sendEmailVerification(cred.user, authContinueUrl());
+  }, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    await setPersistence(auth, browserLocalPersistence);
+    try {
+      await signInWithPopup(auth, provider);
+    } catch (e: any) {
+      if (e?.code === 'auth/popup-blocked' || e?.code === 'auth/operation-not-supported-in-this-environment') {
+        await signInWithRedirect(auth, provider);
+      } else throw e;
+    }
+  }, []);
+
+  const sendReset = useCallback(async (email: string) => {
+    try {
+      await sendPasswordResetEmail(auth, email.trim(), authContinueUrl());
+    } catch (e: any) {
+      // Don't reveal whether an account exists for this email.
+      if (e?.code !== 'auth/user-not-found') throw e;
+    }
+  }, []);
+
+  const resendVerification = useCallback(async () => {
+    if (auth.currentUser) await sendEmailVerification(auth.currentUser, authContinueUrl());
+  }, []);
+
+  const checkVerified = useCallback(async () => {
+    const u = auth.currentUser;
+    if (!u) return false;
+    await u.reload();
+    if (u.emailVerified) await u.getIdToken(true);
+    setTick((t) => t + 1);
+    return u.emailVerified;
+  }, []);
+
+  const logout = useCallback(() => signOut(auth), []);
+
+  return (
+    <AuthContext.Provider
+      value={{ fbUser, authReady, signIn, signUp, signInWithGoogle, sendReset, resendVerification, checkVerified, logout }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+/** The Firebase user and sign-in actions (usable outside PoolProvider). */
+export function useFirebaseUser() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useFirebaseUser must be used inside AuthProvider');
+  return ctx;
+}
+
+/** Sign-in state combined with the pool: which gate the user is at, and their session. */
+export function useAuth() {
+  const ctx = useFirebaseUser();
+  const { pool, loaded, status: poolStatus, error } = usePool();
+  const { fbUser, authReady } = ctx;
+  const team = fbUser && loaded ? teamForEmail(pool.S, fbUser.email) : null;
+
+  const status: AuthStatus = !authReady
+    ? 'loading'
+    : !fbUser
+      ? 'signedOut'
+      : !fbUser.emailVerified
+        ? 'unverified'
+        : poolStatus === 'error'
+          ? 'error'
+          : !loaded
+            ? 'loading'
+            : !team
+              ? 'noTeam'
+              : 'ready';
+
+  const session = useMemo<Session | null>(
+    () =>
+      status === 'ready' && fbUser && team
+        ? { uid: fbUser.uid, email: fbUser.email || '', user: team, isAdmin: !!pool.S.users[team]?.isAdmin }
+        : null,
+    [status, fbUser, team, pool],
+  );
+
+  return { ...ctx, status, session, dataError: error };
+}
+
+/** Friendly text for Firebase Auth error codes. */
+export function authMessage(e: unknown): string {
+  const code = (e as { code?: string })?.code || '';
+  switch (code) {
+    case 'auth/invalid-credential':
+    case 'auth/wrong-password':
+    case 'auth/user-not-found':
+    case 'auth/invalid-login-credentials':
+      return 'Email or password is incorrect.';
+    case 'auth/invalid-email':
+      return "That doesn't look like a valid email address.";
+    case 'auth/email-already-in-use':
+      return 'An account with that email already exists. Sign in instead, or reset your password.';
+    case 'auth/weak-password':
+    case 'auth/password-does-not-meet-requirements':
+      return 'Choose a stronger password (at least 8 characters).';
+    case 'auth/too-many-requests':
+      return 'Too many attempts. Wait a few minutes and try again.';
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return '';
+    case 'auth/account-exists-with-different-credential':
+      return 'This email is already registered with a password. Sign in with your password first.';
+    case 'auth/network-request-failed':
+      return "Couldn't reach the server. Check your connection and try again.";
+    case 'auth/operation-not-allowed':
+      return 'This sign-in method isn’t turned on yet. Ask the admin to enable it in Firebase.';
+    case 'auth/unauthorized-domain':
+      return 'Sign-in isn’t allowed from this address yet. Ask the admin to add it in Firebase.';
+    case 'auth/quota-exceeded':
+      return "We've hit today's email limit. Try again tomorrow, or sign in with Google.";
+    default:
+      console.error('[auth]', e);
+      return `Something went wrong${code ? ` (${code.replace('auth/', '')})` : ''}. Please try again.`;
+  }
+}
