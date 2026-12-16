@@ -8,8 +8,10 @@ import {
   BUILTIN_ALIASES,
   SORT_LAST,
   espnNum,
+  fmtScore,
   isIsoDate,
   isPlayerWD,
+  money,
   normName,
   posRank,
   roundsToPar,
@@ -29,6 +31,31 @@ export type PlayerScore = {
 export type CutSubs = { r1: number | null; r2: number | null; r3: number | null; r4: number | null };
 export type BonusAward = { type: 'strokes' | 'pct'; val: number; reason: string };
 export type RankedTeam = { name: string; val: number | null; hasPicks: boolean };
+
+/** Points for 1st … 30th. A pool can replace it with scoring.pointsTable. */
+export const DEFAULT_POINTS = [
+  100, 75, 60, 50, 45, 40, 36, 32, 29, 26, 24, 22, 20, 18, 16,
+  15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1,
+];
+
+/** PGA Tour standard payout, percent of purse for 1st … 65th (golfnewsnet, Jan 2026). */
+export const PGA_PAYOUT_PCT = [
+  18, 10.9, 6.9, 4.9, 4.1, 3.625, 3.375, 3.125, 2.925, 2.725,
+  2.525, 2.325, 2.125, 1.925, 1.825, 1.725, 1.625, 1.525, 1.425, 1.325,
+  1.225, 1.125, 1.045, 0.965, 0.885, 0.805, 0.775, 0.745, 0.715, 0.685,
+  0.655, 0.625, 0.595, 0.57, 0.545, 0.52, 0.495, 0.475, 0.455, 0.435,
+  0.415, 0.395, 0.375, 0.355, 0.335, 0.315, 0.295, 0.279, 0.265, 0.257,
+  0.251, 0.245, 0.241, 0.237, 0.235, 0.233, 0.231, 0.229, 0.227, 0.225,
+  0.223, 0.221, 0.219, 0.217, 0.215,
+];
+
+/** Tied golfers (or teams) split the places they cover, PGA Tour style:
+ *  3 players tied for 3rd each get (table[3rd] + table[4th] + table[5th]) / 3. */
+export function splitPlaces(table: number[], place: number, tied: number): number {
+  let sum = 0;
+  for (let i = 0; i < tied; i++) sum += table[place - 1 + i] ?? 0;
+  return sum / tied;
+}
 
 const EMPTY_LIVE: Live = {
   pos: '?', score: '--', today: '--', thru: '--',
@@ -251,7 +278,8 @@ export class Pool {
     if (sc === 'all') return new Set(all);
     const n = parseInt(String(sc));
     const forced = this.wcForcedCount(team);
-    const byKey = (arr: string[]) => arr.map((p) => ({ p, t: this.pSortKey(p) })).sort((a, b) => a.t - b.t);
+    const key = (p: string) => (this.higherIsBetter() ? -this.golferValue(p) : this.pSortKey(p));
+    const byKey = (arr: string[]) => arr.map((p) => ({ p, t: key(p) })).sort((a, b) => a.t - b.t);
     if (forced > 0) {
       const forcedSet = new Set(byKey(this.wcPicks(team)).slice(0, forced).map((x) => x.p));
       const rest = byKey(all.filter((p) => !forcedSet.has(p))).slice(0, Math.max(0, n - forced));
@@ -346,18 +374,231 @@ export class Pool {
       .map((name) => ({
         name,
         hasPicks: draftComplete && this.teamAllPicks(name).length > 0,
-        val: this.isEarnings() ? this.teamEarnings(name) : this.teamToPar(name),
+        val: this.teamValue(name),
       }));
     return rows.sort((a, b) => {
       if (a.hasPicks && !b.hasPicks) return -1;
       if (!a.hasPicks && b.hasPicks) return 1;
       if (!a.hasPicks && !b.hasPicks) return a.name.localeCompare(b.name);
-      if (this.isEarnings()) return (b.val ?? 0) - (a.val ?? 0);
+      if (this.higherIsBetter()) return (b.val ?? 0) - (a.val ?? 0) || this.tiebreak(a.name, b.name);
       if (a.val === null && b.val === null) return a.name.localeCompare(b.name);
       if (a.val === null) return 1;
       if (b.val === null) return -1;
-      return a.val - b.val;
+      return a.val - b.val || this.tiebreak(a.name, b.name);
     });
+  }
+
+  // ── Scoring modes ──────────────────────────────────────────────────────────
+
+  higherIsBetter() {
+    const m = this.S.scoring.mode;
+    return m === 'earnings' || m === 'points' || m === 'projected';
+  }
+
+  /** One golfer's value in the current mode (counted golfers and the playoff use it). */
+  golferValue(p: string): number {
+    switch (this.S.scoring.mode) {
+      case 'points': return this.playerPoints(p);
+      case 'projected': return this.playerProjectedEarn(p);
+      case 'earnings': return this.playerScore(p).earn;
+      default: return this.playerScore(p).total ?? SORT_LAST;
+    }
+  }
+
+  /** The team total shown in Standings for the current mode. */
+  teamValue(team: string): number | null {
+    switch (this.S.scoring.mode) {
+      case 'earnings': return this.teamEarnings(team);
+      case 'points': return this.teamPoints(team);
+      case 'projected': return this.teamProjectedEarn(team);
+      case 'dailyBest': return this.teamDailyBest(team);
+      default: return this.teamToPar(team);
+    }
+  }
+
+  /** $1,250,000 · 130 pts · -8 */
+  fmtValue(v: number | null): string {
+    if (v === null) return '--';
+    switch (this.S.scoring.mode) {
+      case 'earnings':
+      case 'projected': return money(Math.round(v));
+      case 'points': return Math.round(v * 10) / 10 + ' pts';
+      default: return fmtScore(v);
+    }
+  }
+
+  modeLabel(): string {
+    return {
+      stroke: 'Stroke Play', earnings: 'Earnings', projected: 'Projected Earnings',
+      points: 'Placement Points', dailyBest: 'Daily Best Ball',
+    }[this.S.scoring.mode] ?? 'Stroke Play';
+  }
+
+  private _posCounts: Record<string, number> | null = null;
+
+  /** How many golfers share each position string ('T3' → 4). Cut/WD golfers are left out. */
+  private posCounts(): Record<string, number> {
+    if (this._posCounts) return this._posCounts;
+    const c: Record<string, number> = {};
+    for (const p of Object.values(this.S.liveScores || {})) {
+      if (!p || p.cut || isPlayerWD(p) || posRank(p.pos) >= SORT_LAST) continue;
+      c[String(p.pos)] = (c[String(p.pos)] || 0) + 1;
+    }
+    return (this._posCounts = c);
+  }
+
+  /** A golfer's current place and how many share it; null if cut, WD or not started. */
+  private placeOf(name: string): { place: number; tied: number } | null {
+    const p = this.gpd(name);
+    if (p.cut || isPlayerWD(p)) return null;
+    const place = posRank(p.pos);
+    if (place >= SORT_LAST) return null;
+    return { place, tied: this.posCounts()[String(p.pos)] || 1 };
+  }
+
+  /** True once ESPN has marked anyone as missing the cut. */
+  cutMade(): boolean {
+    return Object.values(this.S.liveScores || {}).some((p) => p?.cut);
+  }
+
+  // Format 1: finish-position points. Ties split the places they cover; cut/WD = 0.
+  playerPoints(name: string): number {
+    const at = this.placeOf(name);
+    if (!at) return 0;
+    const sc = this.S.scoring;
+    const table = sc.pointsTable?.length ? sc.pointsTable : DEFAULT_POINTS;
+    return splitPlaces(table, at.place, at.tied) + (this.cutMade() ? sc.madeCutPoints ?? 0 : 0);
+  }
+
+  /** Best N (with forced wildcards) of a higher-is-better value, reusing countedScores. */
+  private bestNHigh(team: string, valueOf: (p: string) => number): number {
+    return -this.countedScores(team, (p) => -valueOf(p)).reduce((a, b) => a + b, 0) || 0;
+  }
+
+  teamPoints(team: string) {
+    return this.bestNHigh(team, (p) => this.playerPoints(p));
+  }
+
+  // Format 2: live projected earnings. Official earnings once ESPN posts them,
+  // otherwise the payout for the golfer's current place (ties split) times the purse.
+  playerProjectedEarn(name: string): number {
+    const p = this.gpd(name);
+    if (p.earn) return p.earn;
+    const at = this.placeOf(name);
+    const purse = this.S.scoring.purse ?? 0;
+    if (!at || !purse) return 0;
+    return Math.round((splitPlaces(PGA_PAYOUT_PCT, at.place, at.tied) / 100) * purse);
+  }
+
+  teamProjectedEarn(team: string) {
+    return this.bestNHigh(team, (p) => this.playerProjectedEarn(p));
+  }
+
+  // Format 3: daily best ball. Each round counts the team's best `dailyCount` scores.
+
+  /** Index (0–3) of the round a golfer is playing right now, or -1. */
+  private liveRoundIdx(p: Live): number {
+    const thru = parseInt(String(p.thru ?? ''));
+    if (isNaN(thru) || thru <= 0 || thru > 18) return -1;
+    return [p.r1, p.r2, p.r3, p.r4].reduce<number>((last, r, i) => (r != null && r > 0 ? i : last), -1);
+  }
+
+  /** A golfer's to-par for round k (0–3). The round in progress uses ESPN's "today";
+   *  cut/WD rounds use the cut-penalty substitutes that playerScore already applies. */
+  roundToPar(name: string, k: number): number | null {
+    const ps = this.playerScore(name);
+    if (!ps.cut) {
+      const p = this.gpd(name);
+      if (this.liveRoundIdx(p) === k) return espnNum(sStr(p.today));
+    }
+    const r = [ps.r1, ps.r2, ps.r3, ps.r4][k];
+    return r != null && r >= this.par - 14 ? r - this.par : null;
+  }
+
+  /** Has every golfer still in the field finished round k? */
+  private roundComplete(k: number): boolean {
+    const key = (['r1', 'r2', 'r3', 'r4'] as const)[k];
+    const active = Object.values(this.S.liveScores || {}).filter((p) => p && !p.cut && !isPlayerWD(p));
+    return active.length > 0 && active.every((p) => (p[key] ?? 0) >= this.par - 14 && this.liveRoundIdx(p) !== k);
+  }
+
+  /** Team to-par for each round: the best `dailyCount` golfer scores that day.
+   *  A short-handed team in a finished round is filled with the field's worst round. */
+  teamDailyRounds(team: string): (number | null)[] {
+    const n = this.S.scoring.dailyCount ?? 4;
+    const picks = this.teamAllPicks(team);
+    const subs = this.cutSubs();
+    return [0, 1, 2, 3].map((k) => {
+      const s = picks
+        .map((p) => this.roundToPar(p, k))
+        .filter((x): x is number => x != null)
+        .sort((a, b) => a - b)
+        .slice(0, n);
+      const worst = [subs.r1, subs.r2, subs.r3, subs.r4][k];
+      if (s.length < n && worst != null && this.roundComplete(k))
+        while (s.length < n) s.push(worst - this.par);
+      return s.length ? s.reduce((a, b) => a + b, 0) : null;
+    });
+  }
+
+  teamDailyBest(team: string): number | null {
+    const rounds = this.teamDailyRounds(team).filter((x): x is number => x != null);
+    return rounds.length ? rounds.reduce((a, b) => a + b, 0) : null;
+  }
+
+  // ── Tie-breakers ───────────────────────────────────────────────────────────
+
+  /** The leader's (eventually the winner's) score to par. */
+  winningScore(): number | null {
+    const s = Object.keys(this.S.liveScores || {})
+      .filter((n) => !this.gpd(n).cut && !isPlayerWD(this.gpd(n)))
+      .map((n) => this.playerScore(n).total ?? SORT_LAST)
+      .filter((t) => t < SORT_LAST);
+    return s.length ? Math.min(...s) : null;
+  }
+
+  /** < 0 when team a wins the tie, > 0 when b does, 0 when still tied. */
+  tiebreak(a: string, b: string): number {
+    for (const tb of this.S.scoring.tiebreakers ?? []) {
+      if (tb === 'guess') {
+        const win = this.winningScore();
+        if (win == null) continue;
+        const off = (u: string) => {
+          const g = this.S.users[u]?.tbGuess;
+          return g == null ? SORT_LAST : Math.abs(g - win);
+        };
+        if (off(a) !== off(b)) return off(a) - off(b);
+      } else if (tb === 'playoff') {
+        const hi = this.higherIsBetter();
+        const vec = (t: string) => this.teamAllPicks(t).map((p) => this.golferValue(p)).sort((x, y) => (hi ? y - x : x - y));
+        const va = vec(a), vb = vec(b);
+        const miss = hi ? -Infinity : SORT_LAST;
+        for (let i = 0; i < Math.max(va.length, vb.length); i++) {
+          const x = va[i] ?? miss, y = vb[i] ?? miss;
+          if (x !== y) return hi ? y - x : x - y;
+        }
+      }
+    }
+    return 0;
+  }
+
+  /** Place labels and payouts with ties: tied teams show "T2" and split the
+   *  money for the places they cover, (2nd + 3rd) / 2. */
+  placings(rows: RankedTeam[]): { label: string; payout: number }[] {
+    const pay = [this.S.payouts.p1 ?? 0, this.S.payouts.p2 ?? 0, this.S.payouts.p3 ?? 0];
+    const out: { label: string; payout: number }[] = [];
+    for (let i = 0; i < rows.length; ) {
+      let j = i + 1;
+      while (
+        j < rows.length && rows[j].hasPicks && rows[j].val !== null &&
+        rows[j].val === rows[i].val && this.tiebreak(rows[i].name, rows[j].name) === 0
+      ) j++;
+      const n = j - i;
+      const share = Math.round(splitPlaces(pay, i + 1, n) * 100) / 100;
+      for (let k = i; k < j; k++) out.push({ label: (n > 1 ? 'T' : '') + (i + 1), payout: share });
+      i = j;
+    }
+    return out;
   }
 
   /** Team that holds both the 1st and 2nd (exacta) or 1st–3rd (trifecta) golfers. */

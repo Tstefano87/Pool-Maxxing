@@ -29,8 +29,8 @@ export default function HistoryPage() {
       {!hist.length && <div className="card p-4 text-center text-sm text-gray-l">No saved tournaments yet.</div>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {hist.map((h, i) => (
-          <Link key={i} to={`/history/${i}`} className="card block p-4 transition hover:-translate-y-0.5 hover:border-gold-d">
-            <div className="flex items-center gap-1.5 font-display text-lg tracking-wider text-gold"><EmojiEventsRounded fontSize="small" /> {title(h)}</div>
+          <Link key={i} to={`/history/${i}`} className="card block p-4 transition-colors hover:border-gold-d hover:bg-bg3">
+            <div className="flex items-center gap-1.5 font-display text-lg text-gold"><EmojiEventsRounded fontSize="small" /> {title(h)}</div>
             {h.tournInfo?.course && <div className="text-xs text-gray-l">{h.tournInfo.course}</div>}
             <div className="mt-1 text-xs text-gray-l">
               Saved {new Date(h.date).toLocaleDateString()} · {h.standings?.length || 0} teams
@@ -76,7 +76,7 @@ function HistoryDetail({ h }: { h: HistoryEntry }) {
                 <tr key={j}>
                   <td><span className="badge gap-1 bg-tint whitespace-nowrap">{j < 3 ? <><MilitaryTechRounded sx={{ fontSize: 16, color: MEDAL[j] }} />{['1st', '2nd', '3rd'][j]}</> : j + 1}</span></td>
                   <td className="font-display text-base tracking-wider whitespace-nowrap">{s.name}</td>
-                  <td className="font-mono font-bold text-gold">{valStr(s.val)}</td>
+                  <td className="font-mono font-medium text-gold">{valStr(s.val)}</td>
                   <td>
                     <div className="flex flex-wrap gap-1">
                       {picksOf(h.teams?.[s.name]).map((p) => {

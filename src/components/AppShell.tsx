@@ -1,6 +1,9 @@
 import { useState, type ReactElement } from 'react';
-import { Link, NavLink, Outlet, useLocation } from 'react-router';
-import { Drawer, IconButton, Tooltip } from '@mui/material';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
+import { Divider, Drawer, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Tooltip } from '@mui/material';
+import AddRounded from '@mui/icons-material/AddRounded';
+import CheckRounded from '@mui/icons-material/CheckRounded';
+import UnfoldMoreRounded from '@mui/icons-material/UnfoldMoreRounded';
 import AdminPanelSettingsRounded from '@mui/icons-material/AdminPanelSettingsRounded';
 import ChecklistRounded from '@mui/icons-material/ChecklistRounded';
 import CloudOffRounded from '@mui/icons-material/CloudOffRounded';
@@ -15,11 +18,11 @@ import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import MenuRounded from '@mui/icons-material/MenuRounded';
 import SettingsRounded from '@mui/icons-material/SettingsRounded';
 import PersonRounded from '@mui/icons-material/PersonRounded';
+import GroupsRounded from '@mui/icons-material/GroupsRounded';
 import SportsGolfRounded from '@mui/icons-material/SportsGolfRounded';
 import { useAuth } from '../hooks/useAuth';
 import { usePool } from '../hooks/usePool';
 import { useTheme } from '../hooks/useTheme';
-import { fmtScore, money } from '../domain/format';
 import { fullName } from '../domain/profile';
 import { Avatar } from './Avatar';
 
@@ -30,6 +33,7 @@ const NAV: NavItem[] = [
   { to: '/tournament', label: 'Tournament', icon: <GolfCourseRounded />, tab: true },
   { to: '/my-team', label: 'My Team', icon: <SportsGolfRounded />, tab: true },
   { to: '/draft', label: 'Draft', icon: <ChecklistRounded />, tab: true },
+  { to: '/pools', label: 'Pools', icon: <GroupsRounded /> },
   { to: '/history', label: 'History', icon: <HistoryRounded /> },
   { to: '/profile', label: 'Profile', icon: <PersonRounded />, tab: true },
   { to: '/settings', label: 'Settings', icon: <SettingsRounded /> },
@@ -58,7 +62,7 @@ function SideNav({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => v
           end={item.end}
           onClick={onNavigate}
           className={({ isActive }) =>
-            'relative flex items-center gap-3 rounded-md px-3 py-2.5 text-[0.95rem] font-semibold transition-colors ' +
+            'relative flex items-center gap-3 rounded-md px-3 py-2 text-[0.95rem] font-medium transition-colors ' +
             (isActive ? 'bg-white/12 text-white' : 'text-white/70 hover:bg-white/6 hover:text-white')
           }
         >
@@ -84,7 +88,7 @@ function YouCard() {
   const i = ranked.findIndex((r) => r.name === session.user);
   const me = ranked[i];
   const live = me?.hasPicks;
-  const score = live ? (pool.isEarnings() ? money(me.val as number) : fmtScore(me.val)) : null;
+  const score = live ? pool.fmtValue(me.val) : null;
 
   return (
     <Link
@@ -92,11 +96,11 @@ function YouCard() {
       className="-m-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 transition-colors hover:bg-white/10"
       title="Your profile"
     >
-      <Avatar name={fullName(session.profile) || session.user} photo={session.profile.photoUrl} size={40} border="var(--yellow)" />
+      <Avatar name={fullName(session.profile) || session.profile.username} photo={session.profile.photoUrl} size={40} border="var(--yellow)" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold text-white">{fullName(session.profile) || session.user}</span>
+        <span className="block truncate font-semibold text-white">{fullName(session.profile) || '@' + session.profile.username}</span>
         <span className="block truncate text-sm text-white/60">
-          {live ? `${ordinal(i + 1)} of ${ranked.length}` : 'Waiting for the draft'}
+          {live ? `${ordinal(i + 1)} of ${ranked.length}` : session.user ? 'Waiting for the draft' : 'Not in a pool yet'}
         </span>
       </span>
       {score && <span className="font-display text-2xl leading-none tracking-wider text-gold">{score}</span>}
@@ -113,6 +117,71 @@ function ThemeButton({ className = '' }: { className?: string }) {
         {theme === 'dark' ? <LightModeRounded fontSize="small" /> : <DarkModeRounded fontSize="small" />}
       </IconButton>
     </Tooltip>
+  );
+}
+
+/** Which pool the pages show. Lists the classic pool (if you're on it) and every pool you're in. */
+function PoolSwitcher({ onNavigate }: { onNavigate?: () => void }) {
+  const { choices, currentId, select } = usePool();
+  const navigate = useNavigate();
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const current = choices.find((c) => c.id === currentId);
+  const go = (to: string) => {
+    setAnchor(null);
+    onNavigate?.();
+    navigate(to);
+  };
+
+  return (
+    <div className="px-3 pb-4">
+      <button
+        type="button"
+        onClick={(e) => setAnchor(e.currentTarget)}
+        aria-haspopup="menu"
+        aria-expanded={!!anchor}
+        className="flex w-full items-center gap-2 rounded-md bg-white/10 px-3 py-2 text-left transition-colors hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-yellow"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs text-white/60">Pool</span>
+          <span className="block truncate font-semibold text-white">{current?.name ?? 'Choose a pool'}</span>
+          {current && <span className="block truncate text-xs text-white/60">{current.detail}</span>}
+        </span>
+        <UnfoldMoreRounded fontSize="small" className="text-white/70" />
+      </button>
+      <Menu
+        anchorEl={anchor}
+        open={!!anchor}
+        onClose={() => setAnchor(null)}
+        slotProps={{ paper: { sx: { minWidth: 250, maxWidth: 320 } } }}
+      >
+        {choices.map((c) => (
+          <MenuItem
+            key={c.id}
+            selected={c.id === currentId}
+            onClick={() => {
+              select(c.id);
+              go('/');
+            }}
+          >
+            <ListItemIcon>{c.id === currentId ? <CheckRounded fontSize="small" /> : null}</ListItemIcon>
+            <ListItemText
+              primary={c.name}
+              secondary={c.detail + (c.hostedByMe ? ' · you host' : '')}
+              slotProps={{ primary: { noWrap: true }, secondary: { noWrap: true } }}
+            />
+          </MenuItem>
+        ))}
+        {choices.length > 0 && <Divider />}
+        <MenuItem onClick={() => go('/pools/new')}>
+          <ListItemIcon><AddRounded fontSize="small" /></ListItemIcon>
+          <ListItemText primary="Create a pool" />
+        </MenuItem>
+        <MenuItem onClick={() => go('/pools')}>
+          <ListItemIcon><GroupsRounded fontSize="small" /></ListItemIcon>
+          <ListItemText primary="Find or join a pool" />
+        </MenuItem>
+      </Menu>
+    </div>
   );
 }
 
@@ -151,9 +220,10 @@ export function AppShell() {
     <div className="min-h-dvh lg:grid lg:grid-cols-[260px_1fr]">
       {/* Desktop sidebar */}
       <aside className="sticky top-0 hidden h-dvh flex-col bg-sidebar text-white lg:flex">
-        <Link to="/" className="px-5 pb-8 pt-7 text-[1.5rem]" aria-label="Pool Maxxing home">
+        <Link to="/" className="px-5 pb-6 pt-7 text-[1.5rem]" aria-label="Pool Maxxing home">
           <Wordmark />
         </Link>
+        <PoolSwitcher />
         <SideNav items={items} />
         <div className="mt-auto border-t border-white/10 p-4">
           <div className="mb-3 flex items-center justify-between text-white/70">
@@ -193,6 +263,7 @@ export function AppShell() {
         <div className="px-5 pb-6 pt-6 text-[1.5rem]">
           <Wordmark />
         </div>
+        <PoolSwitcher onNavigate={() => setMenuOpen(false)} />
         <SideNav items={items} onNavigate={() => setMenuOpen(false)} />
         <div className="mt-auto flex items-center border-t border-white/10 p-4" onClick={() => setMenuOpen(false)}>
           <YouCard />

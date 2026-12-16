@@ -3,12 +3,12 @@ import { PageHeader } from '../components/AppShell';
 import { GolferRow, NotCountingDivider, teamCards } from '../components/GolferRow';
 import { useAuth } from '../hooks/useAuth';
 import { usePool } from '../hooks/usePool';
-import { fmtScore, money } from '../domain/format';
+import { fmtScore } from '../domain/format';
 
 export default function MyTeamPage() {
   const { pool } = usePool();
   const { session } = useAuth();
-  const me = session!.user;
+  const me = session!.user!; // RequirePool guarantees a team
 
   const all = pool.teamAllPicks(me);
   if (!all.length)
@@ -31,8 +31,8 @@ export default function MyTeamPage() {
       <PageHeader eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')} title={`${me}'s Team`} />
       <div className="mb-4 flex gap-2.5">
         <Stat label="Rank" value={`#${rank}`} color="var(--green-l)" />
-        {pool.isEarnings() ? (
-          <Stat label="Earnings" value={money(pool.teamEarnings(me))} />
+        {pool.S.scoring.mode !== 'stroke' ? (
+          <Stat label={pool.modeLabel()} value={pool.fmtValue(pool.teamValue(me))} />
         ) : (
           <Stat label={pool.hasBonus() ? 'Score' : 'To Par'} value={total !== null ? fmtScore(total) : '-'} />
         )}
@@ -49,7 +49,7 @@ export default function MyTeamPage() {
 function Stat({ label, value, color }: { label: string; value: string; color?: string }) {
   return (
     <div className="card min-w-28 px-4 py-2.5">
-      <div className="font-mono text-[0.65rem] uppercase tracking-wider text-gray-l">{label}</div>
+      <div className="text-xs text-gray-l">{label}</div>
       <div className="font-display text-3xl leading-none tracking-wide" style={{ color }}>{value}</div>
     </div>
   );

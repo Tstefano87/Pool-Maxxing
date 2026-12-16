@@ -9,7 +9,6 @@ import { Avatar } from '../components/Avatar';
 import { authMessage, useAuth } from '../hooks/useAuth';
 import { usePool } from '../hooks/usePool';
 import { fullName } from '../domain/profile';
-import { fmtScore, money } from '../domain/format';
 
 const ordinal = (n: number) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
 
@@ -28,8 +27,8 @@ export default function ProfilePage() {
   const i = ranked.findIndex((r) => r.name === session.user);
   const me = ranked[i];
   const standing = me?.hasPicks
-    ? `${ordinal(i + 1)} of ${ranked.length}, ${pool.isEarnings() ? money(me.val as number) : fmtScore(me.val)}`
-    : 'Waiting for the draft';
+    ? `${ordinal(i + 1)} of ${ranked.length}, ${pool.fmtValue(me.val)}`
+    : session.user ? 'Waiting for the draft' : '—';
 
   async function reset() {
     setBusy(true);
@@ -63,7 +62,7 @@ export default function ProfilePage() {
           </div>
           <div>
             <dt className="text-gray-l">Team</dt>
-            <dd className="font-semibold">{session.user}</dd>
+            <dd className="font-semibold">{session.user ?? 'Not in the selected pool'}</dd>
           </div>
           <div>
             <dt className="text-gray-l">This tournament</dt>

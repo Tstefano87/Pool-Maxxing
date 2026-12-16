@@ -30,16 +30,14 @@ import { createProfile, isUsernameAvailable, updateProfileFields } from '../lib/
 //   signedOut  → no Firebase user
 //   unverified → email/password account whose email link hasn't been clicked yet
 //   needsProfile → no profile yet (Google sign-ins, and accounts made before profiles existed)
-//   noTeam     → signed in, but no player has this email
 //   ready      → session available
 //   error      → signed in and verified, but the pool data couldn't be read
 //
-// firestore.rules only lets verified, signed-in users read the pool, so the roster can't be
-// checked before an account exists: a new account learns whether it matches a player only
-// after verifying its email.
+// Being in a pool isn't a gate: a ready account with no pools lands on the Pools page to
+// create or join one. session.user is your team name in the selected pool (null if none).
 
-export type AuthStatus = 'loading' | 'signedOut' | 'unverified' | 'needsProfile' | 'noTeam' | 'ready' | 'error';
-export type Session = { uid: string; email: string; user: string; isAdmin: boolean; profile: Profile };
+export type AuthStatus = 'loading' | 'signedOut' | 'unverified' | 'needsProfile' | 'ready' | 'error';
+export type Session = { uid: string; email: string; user: string | null; isAdmin: boolean; profile: Profile };
 export type SignUpFields = Omit<ProfileFields, 'photoUrl'> & { email: string; password: string };
 
 type FirebaseUserValue = {
@@ -179,7 +177,7 @@ export function useFirebaseUser() {
 /** Sign-in state combined with the pool: which gate the user is at, and their session. */
 export function useAuth() {
   const ctx = useFirebaseUser();
-  const { pool, loaded, status: poolStatus, error, profiles } = usePool();
+  const { pool, loaded, status: poolStatus, error, profiles, classicAdmin } = usePool();
   const { fbUser, authReady } = ctx;
   const team = fbUser && loaded ? teamForEmail(pool.S, fbUser.email) : null;
   const profile = fbUser && profiles ? profiles.find((p) => p.uid === fbUser.uid) : undefined;
@@ -196,16 +194,14 @@ export function useAuth() {
             ? 'loading'
             : !profile
               ? 'needsProfile'
-              : !team
-                ? 'noTeam'
-                : 'ready';
+              : 'ready';
 
   const session = useMemo<Session | null>(
     () =>
-      status === 'ready' && fbUser && team && profile
-        ? { uid: fbUser.uid, email: fbUser.email || '', user: team, isAdmin: !!pool.S.users[team]?.isAdmin, profile }
+      status === 'ready' && fbUser && profile
+        ? { uid: fbUser.uid, email: fbUser.email || '', user: team, isAdmin: classicAdmin, profile }
         : null,
-    [status, fbUser, team, pool, profile],
+    [status, fbUser, team, classicAdmin, profile],
   );
 
   return { ...ctx, status, session, dataError: error };
@@ -242,6 +238,20 @@ export function authMessage(e: unknown): string {
       return 'Sign-in isn’t allowed from this address yet. Ask the admin to add it in Firebase.';
     case 'app/username-taken':
       return 'That username is taken. Try another.';
+    case 'app/host-limit':
+      return "You're already hosting 5 pools. Close or delete one to host another.";
+    case 'app/code-collision':
+      return "Couldn't make a unique access code. Try creating the pool again.";
+    case 'app/bad-code':
+      return "That code doesn't match a pool. Check it and try again.";
+    case 'app/golfer-taken':
+      return 'Someone just drafted that golfer. Pick another.';
+    case 'app/draft-over':
+      return 'The draft is over.';
+    case 'app/no-draft':
+      return "The draft hasn't started yet.";
+    case 'app/join-closed':
+      return "You can't join that pool: you're already in it, or joining has closed.";
     case 'permission-denied':
       return "You don't have permission to do that.";
     case 'auth/quota-exceeded':

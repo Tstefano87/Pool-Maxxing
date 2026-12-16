@@ -41,7 +41,7 @@ export default function SettingsPage() {
           <dt className="text-gray-l">Course</dt><dd>{ti.course || '—'} {ti.par ? `(par ${ti.par})` : ''}</dd>
           <dt className="text-gray-l">Scoring</dt>
           <dd>
-            {S.scoring.mode === 'earnings' ? 'Earnings' : 'Stroke play'} · {S.scoring.teamSize || 6} picks ·{' '}
+            {pool.modeLabel()} · {S.scoring.teamSize || 6} picks ·{' '}
             {S.scoring.scoresCount === 'all' ? 'all count' : `best ${S.scoring.scoresCount} count`}
             {S.scoring.cutPenalty !== false ? ' · missed cut takes worst R3/R4' : ''}
           </dd>

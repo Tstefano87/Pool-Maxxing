@@ -3,7 +3,7 @@ import TrackChangesRounded from '@mui/icons-material/TrackChangesRounded';
 import { Avatar } from './Avatar';
 import { GolferRow, NotCountingDivider, teamCards } from './GolferRow';
 import { usePool } from '../hooks/usePool';
-import { fmtScore, money } from '../domain/format';
+import { fmtScore } from '../domain/format';
 
 export function TeamDetailModal({ team, onClose }: { team: string; onClose: () => void }) {
   const { pool, profileForTeam } = usePool();
@@ -12,7 +12,7 @@ export function TeamDetailModal({ team, onClose }: { team: string; onClose: () =
   const total = pool.teamToPar(team);
   const { counted, dropped } = teamCards(pool, team);
   const border = rank === 1 ? 'var(--gold)' : rank === 2 ? '#c4c4c4' : rank === 3 ? '#d48d52' : 'var(--green-l)';
-  const score = pool.isEarnings() ? money(pool.teamEarnings(team)) : total !== null ? fmtScore(total) : '-';
+  const score = pool.S.scoring.mode !== 'stroke' ? pool.fmtValue(pool.teamValue(team)) : total !== null ? fmtScore(total) : '-';
 
   return (
     <Modal onClose={onClose}>

@@ -3,7 +3,7 @@ import { PoolProvider } from './hooks/usePool';
 import { AuthProvider } from './hooks/useAuth';
 import { MuiProvider } from './theme/MuiProvider';
 import { AppShell } from './components/AppShell';
-import { RequireAdmin, RequireAuth } from './components/guards';
+import { RequireAdmin, RequireAuth, RequirePool } from './components/guards';
 import LoginPage from './pages/LoginPage';
 import StandingsPage from './pages/StandingsPage';
 import TournamentPage from './pages/TournamentPage';
@@ -13,6 +13,9 @@ import SettingsPage from './pages/SettingsPage';
 import HelpPage from './pages/HelpPage';
 import ComingSoonPage from './pages/ComingSoonPage';
 import ProfilePage from './pages/ProfilePage';
+import PoolsPage from './pages/PoolsPage';
+import DraftPage from './pages/DraftPage';
+import CreatePoolPage from './pages/CreatePoolPage';
 import EditProfilePage from './pages/EditProfilePage';
 
 export default function App() {
@@ -24,11 +27,13 @@ export default function App() {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route element={<RequireAuth><AppShell /></RequireAuth>}>
-              <Route index element={<StandingsPage />} />
-              <Route path="tournament" element={<TournamentPage />} />
-              <Route path="my-team" element={<MyTeamPage />} />
-              <Route path="draft" element={<ComingSoonPage title="Draft Room" what="The live draft room" />} />
-              <Route path="history/:id?" element={<HistoryPage />} />
+              <Route index element={<RequirePool><StandingsPage /></RequirePool>} />
+              <Route path="tournament" element={<RequirePool><TournamentPage /></RequirePool>} />
+              <Route path="my-team" element={<RequirePool><MyTeamPage /></RequirePool>} />
+              <Route path="draft" element={<RequirePool><DraftPage /></RequirePool>} />
+              <Route path="history/:id?" element={<RequirePool><HistoryPage /></RequirePool>} />
+              <Route path="pools" element={<PoolsPage />} />
+              <Route path="pools/new" element={<CreatePoolPage />} />
               <Route path="profile" element={<ProfilePage />} />
               <Route path="profile/edit" element={<EditProfilePage />} />
               <Route path="settings" element={<SettingsPage />} />

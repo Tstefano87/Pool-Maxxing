@@ -5,7 +5,6 @@ import { Alert, Button, Checkbox, FormControlLabel, Link, TextField } from '@mui
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import MarkEmailUnreadRounded from '@mui/icons-material/MarkEmailUnreadRounded';
-import PersonSearchRounded from '@mui/icons-material/PersonSearchRounded';
 import BadgeRounded from '@mui/icons-material/BadgeRounded';
 import { Avatar } from '../components/Avatar';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
@@ -20,10 +19,9 @@ type Mode = 'signin' | 'signup' | 'forgot';
 export default function LoginPage() {
   const { status } = useAuth();
   if (status === 'loading') return <Loading />;
-  if (status === 'ready') return <Navigate to="/my-team" replace />;
+  if (status === 'ready') return <Navigate to="/" replace />;
   if (status === 'unverified') return <VerifyEmail />;
   if (status === 'needsProfile') return <FinishProfile />;
-  if (status === 'noTeam') return <NoTeam />;
   if (status === 'error') return <DataError />;
   return <SignedOut />;
 }
@@ -270,31 +268,6 @@ function VerifyEmail() {
       </div>
       <FormError>{err}</FormError>
       <FormNotice>{notice}</FormNotice>
-    </AuthCard>
-  );
-}
-
-function NoTeam() {
-  const { fbUser, logout } = useAuth();
-  return (
-    <AuthCard
-      icon={<PersonSearchRounded />}
-      title="No team found"
-      intro={
-        <>
-          You're signed in as <b className="text-cream">{fbUser?.email}</b>, but no player in the pool has that email. Ask
-          the pool admin to add it to your player, then refresh.
-        </>
-      }
-    >
-      <div className="flex flex-col gap-2">
-        <Button variant="contained" size="large" startIcon={<RefreshRounded />} onClick={() => window.location.reload()} sx={{ py: 1.2 }}>
-          Refresh
-        </Button>
-        <Button variant="outlined" color="inherit" onClick={logout} sx={{ borderColor: 'divider' }}>
-          Sign in with a different account
-        </Button>
-      </div>
     </AuthCard>
   );
 }

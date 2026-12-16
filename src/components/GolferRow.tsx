@@ -54,9 +54,9 @@ export function GolferRow({ pool, name, catIdx, counted }: { pool: Pool; name: s
         <div className="min-w-0 flex-1">
           <div className="truncate text-[0.95rem] font-semibold">
             {name}
-            {thruNum != null && <span className="text-[0.65rem] text-up"> ●</span>}
+            {thruNum != null && <span className="text-[11px] text-up"> ●</span>}
             {wcLabel && (
-              <span className="ml-1.5 rounded border px-1 align-middle text-[0.6rem]" style={{ background: wc!.bg, borderColor: wc!.border }}>
+              <span className="ml-1.5 rounded border px-1 align-middle text-[11px]" style={{ background: wc!.bg, borderColor: wc!.border }}>
                 {wcLabel}
               </span>
             )}
@@ -65,7 +65,7 @@ export function GolferRow({ pool, name, catIdx, counted }: { pool: Pool; name: s
         </div>
         <div className="text-right">
           <div className="font-mono text-base font-semibold" style={{ color: scoreCol }}>{score}</div>
-          <div className="font-mono text-[0.67rem]">
+          <div className="font-mono text-[11px]">
             {rounds.map((r, i) => (
               <span key={i} style={{ color: r.c }}>{(i ? ' ' : '') + r.d}</span>
             ))}
@@ -101,7 +101,7 @@ export function teamCards(pool: Pool, team: string) {
 export function NotCountingDivider() {
   return (
     <div className="my-2.5 flex items-center gap-2">
-      <span className="font-mono text-[0.56rem] uppercase whitespace-nowrap text-gray-l">Not counting</span>
+      <span className="text-xs whitespace-nowrap text-gray-l">Not counting</span>
       <div className="h-px flex-1 bg-line" />
     </div>
   );
