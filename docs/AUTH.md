@@ -15,7 +15,6 @@ An account finds its team by email: after sign-in, the app looks for a player in
 - **Read** `golfpool/state` and `golfpool/scores`: any signed-in user with a verified email.
 - **Write** them: only admins, meaning a document exists at `admins/{lowercase email}` (e.g. `admins/troy@gmail.com`).
 - `admins/*` is visible only to admins. Everything else is closed.
-- The project's Realtime Database is unused and fully closed (`database.rules.json`).
 
 When the Draft room and player settings are ported, add narrower write rules for players (their own draft queue and prefs; picks via a transaction that checks it's their turn).
 

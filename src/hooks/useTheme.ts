@@ -10,7 +10,7 @@ function current(): Theme {
 }
 function set(t: Theme) {
   document.documentElement.setAttribute('data-theme', t);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#0d1a10' : '#f5f0e8');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', t === 'dark' ? '#1c1c1b' : '#006747');
   listeners.forEach((l) => l());
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {

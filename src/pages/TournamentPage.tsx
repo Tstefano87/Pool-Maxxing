@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import PersonRounded from '@mui/icons-material/PersonRounded';
+import ScheduleRounded from '@mui/icons-material/ScheduleRounded';
 import { PageHeader } from '../components/AppShell';
 import { useAuth } from '../hooks/useAuth';
 import { usePool } from '../hooks/usePool';
@@ -24,7 +26,7 @@ function pickersOf(pool: Pool) {
 export default function TournamentPage() {
   const { pool } = usePool();
   const { session } = useAuth();
-  const me = session!.user;
+  const me = session!.user ?? '';
   const S = pool.S;
   const [sort, setSort] = useState<{ col: SortCol; dir: number }>({ col: 'pos', dir: 1 });
   const [pickedOnly, setPickedOnly] = useState(false);
@@ -82,7 +84,7 @@ export default function TournamentPage() {
   const et = pool.exactaTrifecta();
   const etPlayers = et.trifectaPlayers.length ? et.trifectaPlayers : et.exactaPlayers;
   const etColor = et.trifectaPlayers.length ? '#e22e85' : '#b0bec5';
-  const earn = pool.isEarnings();
+  const earn = pool.isEarnings() || pool.S.scoring.mode === 'projected';
 
   const Th = ({ col, children, className = '' }: { col: SortCol; children: React.ReactNode; className?: string }) => (
     <th
@@ -98,7 +100,7 @@ export default function TournamentPage() {
     pool.playerWcCats(name).map((ci) => {
       const c = wcColor(S.wcCategories, ci);
       return (
-        <span key={ci} className="ml-1 rounded border px-1 text-[0.6rem]" style={{ background: c.bg, borderColor: c.border }}>
+        <span key={ci} className="ml-1 rounded border px-1 text-[11px]" style={{ background: c.bg, borderColor: c.border }}>
           {S.wcCategories[ci]?.label || 'WC'}
         </span>
       );
@@ -107,14 +109,14 @@ export default function TournamentPage() {
     pickers(name).map((t) => (
       <span
         key={t}
-        className={'mr-1 inline-block rounded-full border px-2 py-px text-[0.7rem] whitespace-nowrap ' + (t === me ? 'border-green-l bg-green-l/20 font-bold text-green-l' : 'border-line bg-tint text-gray-l')}
+        className={'mr-1 inline-block rounded-full border px-2 py-px text-xs whitespace-nowrap ' + (t === me ? 'border-green-l bg-green-l/20 font-medium text-green-l' : 'border-line bg-tint text-gray-l')}
       >
         {t}
       </span>
     ));
   const odds = (name: string) => {
     const o = pool.oddsFor(name);
-    return o ? <span className="ml-1 rounded bg-gold/10 px-1 font-mono text-[0.62rem] text-gold-l">{o}</span> : null;
+    return o ? <span className="ml-1 rounded bg-gold/10 px-1 font-mono text-[11px] text-gold-l">{o}</span> : null;
   };
 
   let cutShown = false, wdShown = false;
@@ -124,18 +126,18 @@ export default function TournamentPage() {
       <PageHeader
         eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')}
         title={`${ti.tournament || 'Tournament'} Leaderboard`}
-        sub={`Par ${ti.par || '72'}${ti.course ? ' · ' + ti.course : ''}${!started && hasTee ? ' · ⏰ Tee times posted' : ''}`}
+        sub={`Par ${ti.par || '72'}${ti.course ? ' · ' + ti.course : ''}${!started && hasTee ? ' · Tee times posted' : ''}`}
       />
       {!started && !hasTee && (
-        <div className="card mb-4 p-4 text-center font-display tracking-wider text-gold">🏌️ Tournament has not yet begun — showing the field by world ranking</div>
+        <div className="card mb-4 flex items-center justify-center gap-2 p-4 text-center font-display text-gold"><ScheduleRounded fontSize="small" /> Tournament hasn't started. Showing the field by world ranking.</div>
       )}
       <div className="card">
         <div className="card-hd">
           <h2>{started ? 'Live Leaderboard' : hasTee ? 'Tee Times' : 'Field'}</h2>
           <div className="flex items-center gap-2">
-            {lastSync && <span className="font-mono text-[0.65rem] text-gray-l">Synced {lastSync.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
+            {lastSync && <span className="font-mono text-xs text-gray-l">Synced {lastSync.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
             <button className="btn-ghost" onClick={() => setPickedOnly((v) => !v)} style={pickedOnly ? { outline: '1px solid var(--green-l)' } : undefined}>
-              👤 {pickedOnly ? 'Picked only' : 'All players'}
+              <PersonRounded fontSize="small" /> {pickedOnly ? 'Picked only' : 'All players'}
             </button>
           </div>
         </div>
@@ -160,7 +162,7 @@ export default function TournamentPage() {
             <tbody>
               {!visible.length && (
                 <tr>
-                  <td colSpan={12} className="py-7 text-center text-gray-l">{pickedOnly ? 'No picked players yet' : '⏳ Waiting for scores…'}</td>
+                  <td colSpan={12} className="py-7 text-center text-gray-l">{pickedOnly ? 'No picked players yet' : 'Waiting for scores…'}</td>
                 </tr>
               )}
               {visible.map((r: any) => {
@@ -190,17 +192,17 @@ export default function TournamentPage() {
                 const tt = p.betweenRounds ? pool.teeTime(p.name) : null;
                 const thru = p.cut ? 'CUT' : p.wd ? 'WD' : tt ? fmtThru(tt) : fmtThru(p.thru);
                 const etIdx = etPlayers.indexOf(p.name);
-                const divider = !cutShown && p.cut && !wd ? ((cutShown = true), '✂ CUT LINE') : !wdShown && wd ? ((wdShown = true), '⚠ WITHDRAWN') : null;
+                const divider = !cutShown && p.cut && !wd ? ((cutShown = true), 'CUT LINE') : !wdShown && wd ? ((wdShown = true), 'WITHDRAWN') : null;
                 return [
                   divider && (
                     <tr key={p.name + '-div'}>
-                      <td colSpan={12} className="bg-red/10 py-1 text-center font-mono text-[0.65rem] tracking-[3px] text-red-l">{divider}</td>
+                      <td colSpan={12} className="bg-red/10 py-1 text-center text-xs text-red-l">{divider}</td>
                     </tr>
                   ),
                   <tr
                     key={p.name}
                     style={{
-                      ...(mine ? { borderLeft: '3px solid var(--green)', background: 'rgba(29,107,62,.09)' } : {}),
+                      ...(mine ? { borderLeft: '3px solid var(--green)', background: 'rgba(0,103,71,.1)' } : {}),
                       ...(etIdx >= 0 ? { boxShadow: `inset 0 0 0 1px ${etColor}` } : {}),
                     }}
                   >
@@ -216,8 +218,8 @@ export default function TournamentPage() {
                     <td className="hidden font-mono md:table-cell">{p.r2 || '—'}</td>
                     <td className="hidden font-mono md:table-cell">{p.r3 || '—'}</td>
                     <td className="hidden font-mono md:table-cell">{p.r4 || '—'}</td>
-                    <td className="hidden font-mono font-bold text-gold md:table-cell">{strokeSum(p) || '—'}</td>
-                    {earn && <td className="font-mono text-green-l">{p.earn ? '$' + (p.earn / 1000).toFixed(0) + 'K' : '—'}</td>}
+                    <td className="hidden font-mono font-medium text-gold md:table-cell">{strokeSum(p) || '—'}</td>
+                    {earn && (() => { const e = pool.playerProjectedEarn(p.name); return <td className="font-mono text-green-l">{e ? '$' + (e / 1000).toFixed(0) + 'K' : '—'}</td>; })()}
                     <td>{teamPills(p.name)}</td>
                   </tr>,
                 ];

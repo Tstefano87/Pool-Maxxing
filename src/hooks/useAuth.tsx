@@ -4,6 +4,7 @@ import {
   browserLocalPersistence,
   browserSessionPersistence,
   createUserWithEmailAndPassword,
+  deleteUser,
   getRedirectResult,
   onAuthStateChanged,
   sendEmailVerification,
@@ -13,12 +14,16 @@ import {
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updateProfile as setAuthDisplayName,
   type User,
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { authContinueUrl } from '../lib/hosts';
 import { usePool } from './usePool';
 import { teamForEmail } from '../domain/members';
+import { fullName, type Profile, type ProfileFields } from '../domain/profile';
+import { createProfile, deleteProfileData, isUsernameAvailable, updateProfileFields } from '../lib/profiles';
+import { hostedActiveCount, leavePool, listMyPools } from '../lib/pools';
 
 // Firebase Authentication replaces the legacy "pick your name + access code" login.
 // An account maps to a pool player through the email saved on that player.
@@ -26,27 +31,32 @@ import { teamForEmail } from '../domain/members';
 // Gates, in order:
 //   signedOut  → no Firebase user
 //   unverified → email/password account whose email link hasn't been clicked yet
-//   noTeam     → signed in, but no player has this email
+//   needsProfile → no profile yet (Google sign-ins, and accounts made before profiles existed)
 //   ready      → session available
 //   error      → signed in and verified, but the pool data couldn't be read
 //
-// database.rules.json only lets verified, signed-in users read the pool, so the roster
-// can't be checked before an account exists: a new account learns whether it matches a
-// player only after verifying its email.
+// Being in a pool isn't a gate: a ready account with no pools lands on the Pools page to
+// create or join one. session.user is your team name in the selected pool (null if none).
 
-export type AuthStatus = 'loading' | 'signedOut' | 'unverified' | 'noTeam' | 'ready' | 'error';
-export type Session = { uid: string; email: string; user: string; isAdmin: boolean };
+export type AuthStatus = 'loading' | 'signedOut' | 'unverified' | 'needsProfile' | 'ready' | 'error';
+export type Session = { uid: string; email: string; user: string | null; isAdmin: boolean; profile: Profile };
+export type SignUpFields = Omit<ProfileFields, 'photoUrl'> & { email: string; password: string };
 
 type FirebaseUserValue = {
   fbUser: User | null;
   authReady: boolean;
   signIn: (email: string, password: string, remember: boolean) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<void>;
+  signUp: (f: SignUpFields) => Promise<void>;
+  completeProfile: (f: ProfileFields) => Promise<void>;
+  saveProfile: (f: Pick<ProfileFields, 'firstName' | 'lastName' | 'photoUrl'>) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   sendReset: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
   checkVerified: () => Promise<boolean>;
   logout: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
+  /** Why a Google sign-in by redirect failed, if it did. */
+  redirectError: unknown;
 };
 
 const AuthContext = createContext<FirebaseUserValue | null>(null);
@@ -56,12 +66,13 @@ const AuthContext = createContext<FirebaseUserValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [redirectError, setRedirectError] = useState<unknown>(null);
   // user.reload() mutates the same object, so bump this to re-render after it.
   const [, setTick] = useState(0);
 
   useEffect(() => {
     // Surface errors from a Google redirect sign-in (used when popups are blocked).
-    getRedirectResult(auth).catch(() => {});
+    getRedirectResult(auth).catch(setRedirectError);
     return onAuthStateChanged(auth, (u) => {
       setFbUser(u);
       setAuthReady(true);
@@ -73,10 +84,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await signInWithEmailAndPassword(auth, email.trim(), password);
   }, []);
 
-  const signUp = useCallback(async (email: string, password: string) => {
+  const signUp = useCallback(async (f: SignUpFields) => {
+    if (!(await isUsernameAvailable(f.username))) {
+      throw Object.assign(new Error('username-taken'), { code: 'app/username-taken' });
+    }
     await setPersistence(auth, browserLocalPersistence);
-    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    await sendEmailVerification(cred.user, authContinueUrl());
+    const cred = await createUserWithEmailAndPassword(auth, f.email.trim(), f.password);
+    const user = cred.user;
+    await setAuthDisplayName(user, { displayName: fullName(f) }).catch(() => {});
+    try {
+      await createProfile(user.uid, { ...f, photoUrl: null });
+    } catch (e) {
+      // Rare (the name was taken a moment ago): the account exists, so they'll pick a
+      // username on the "Finish your profile" step after verifying.
+      console.error('[auth] profile not created at sign-up', e);
+    }
+    await sendEmailVerification(user, authContinueUrl());
+  }, []);
+
+  const completeProfile = useCallback(async (f: ProfileFields) => {
+    const u = auth.currentUser;
+    if (!u) throw new Error('Not signed in');
+    await createProfile(u.uid, f);
+  }, []);
+
+  const saveProfile = useCallback(async (f: Pick<ProfileFields, 'firstName' | 'lastName' | 'photoUrl'>) => {
+    const u = auth.currentUser;
+    if (!u) throw new Error('Not signed in');
+    await updateProfileFields(u.uid, f);
+    await setAuthDisplayName(u, { displayName: fullName(f) }).catch(() => {});
+  }, []);
+
+  // Firebase only deletes a sign-in made in the last few minutes, so check before touching any data.
+  const deleteAccount = useCallback(async () => {
+    const u = auth.currentUser;
+    if (!u) throw new Error('Not signed in');
+    const fail = (code: string) => Object.assign(new Error(code), { code });
+    if (!(Date.now() - Date.parse(u.metadata.lastSignInTime || '') < 4 * 60_000)) throw fail('app/recent-login');
+    if ((await hostedActiveCount(u.uid)) > 0) throw fail('app/still-hosting');
+    for (const p of await listMyPools(u.uid)) if (p.status === 'open' && p.hostUid !== u.uid) await leavePool(p.id, u.uid);
+    await deleteProfileData(u.uid, u.email || '');
+    await deleteUser(u);
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
@@ -118,7 +166,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ fbUser, authReady, signIn, signUp, signInWithGoogle, sendReset, resendVerification, checkVerified, logout }}
+      value={{
+        fbUser,
+        authReady,
+        signIn,
+        signUp,
+        completeProfile,
+        saveProfile,
+        signInWithGoogle,
+        sendReset,
+        resendVerification,
+        redirectError,
+        deleteAccount,
+        checkVerified,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>
@@ -135,9 +197,10 @@ export function useFirebaseUser() {
 /** Sign-in state combined with the pool: which gate the user is at, and their session. */
 export function useAuth() {
   const ctx = useFirebaseUser();
-  const { pool, loaded, status: poolStatus, error } = usePool();
+  const { pool, loaded, status: poolStatus, error, profiles, classicAdmin } = usePool();
   const { fbUser, authReady } = ctx;
   const team = fbUser && loaded ? teamForEmail(pool.S, fbUser.email) : null;
+  const profile = fbUser && profiles ? profiles.find((p) => p.uid === fbUser.uid) : undefined;
 
   const status: AuthStatus = !authReady
     ? 'loading'
@@ -147,18 +210,18 @@ export function useAuth() {
         ? 'unverified'
         : poolStatus === 'error'
           ? 'error'
-          : !loaded
+          : !loaded || !profiles
             ? 'loading'
-            : !team
-              ? 'noTeam'
+            : !profile
+              ? 'needsProfile'
               : 'ready';
 
   const session = useMemo<Session | null>(
     () =>
-      status === 'ready' && fbUser && team
-        ? { uid: fbUser.uid, email: fbUser.email || '', user: team, isAdmin: !!pool.S.users[team]?.isAdmin }
+      status === 'ready' && fbUser && profile
+        ? { uid: fbUser.uid, email: fbUser.email || '', user: team, isAdmin: classicAdmin, profile }
         : null,
-    [status, fbUser, team, pool],
+    [status, fbUser, team, classicAdmin, profile],
   );
 
   return { ...ctx, status, session, dataError: error };
@@ -193,6 +256,29 @@ export function authMessage(e: unknown): string {
       return 'This sign-in method isn’t turned on yet. Ask the admin to enable it in Firebase.';
     case 'auth/unauthorized-domain':
       return 'Sign-in isn’t allowed from this address yet. Ask the admin to add it in Firebase.';
+    case 'app/recent-login':
+    case 'auth/requires-recent-login':
+      return 'For your security, sign out and sign back in, then delete your account within a few minutes.';
+    case 'app/still-hosting':
+      return "You're still hosting pools. Delete or close them on the Pools page first.";
+    case 'app/username-taken':
+      return 'That username is taken. Try another.';
+    case 'app/host-limit':
+      return "You're already hosting 5 pools. Close or delete one to host another.";
+    case 'app/code-collision':
+      return "Couldn't make a unique access code. Try creating the pool again.";
+    case 'app/bad-code':
+      return "That code doesn't match a pool. Check it and try again.";
+    case 'app/golfer-taken':
+      return 'Someone just drafted that golfer. Pick another.';
+    case 'app/draft-over':
+      return 'The draft is over.';
+    case 'app/no-draft':
+      return "The draft hasn't started yet.";
+    case 'app/join-closed':
+      return "You can't join that pool: you're already in it, or joining has closed.";
+    case 'permission-denied':
+      return "You don't have permission to do that.";
     case 'auth/quota-exceeded':
       return "We've hit today's email limit. Try again tomorrow, or sign in with Google.";
     default:

@@ -31,6 +31,11 @@ jobs:
 
       - run: npm ci
       - run: npm test
+      - uses: actions/setup-java@v4 # the Firestore emulator runs on Java
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm run test:rules
       - run: npm run build
 
       - uses: FirebaseExtended/action-hosting-deploy@v0
@@ -39,3 +44,12 @@ jobs:
           firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_POOL_MAXXING }}
           projectId: pool-maxxing
           channelId: live
+
+      # Security rules ship with the code they belong to. The service account needs the
+      # "Firebase Rules Admin" role (IAM) for this step.
+      - name: Deploy Firestore rules
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_POOL_MAXXING }}
+        run: |
+          printf '%s' "$SA_JSON" > "$RUNNER_TEMP/sa.json"
+          GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json" npx -y firebase-tools@13.35.1 deploy --only firestore:rules --project pool-maxxing --non-interactive

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Pool } from './pool';
+import { Pool, splitPlaces } from './pool';
 import { defaultState, mergeState } from './state';
 import { buildSnake } from './draft';
-import { decodeKeysDeep, encodeKeysDeep } from '../lib/keys';
+import { decodeKeysDeep } from '../lib/keys';
 import { fmtScore } from './format';
 
 function poolWith(overrides: Record<string, any>) {
@@ -79,13 +79,51 @@ describe('scoring (ported from legacy)', () => {
     const pool = poolWith({ ...base, liveScores: { 'Ludvig Aberg': finished(70, 70, 70, 70, '1') } });
     expect(pool.gpd('Ludvig Åberg').pos).toBe('1');
   });
+
+  describe('new formats', () => {
+    const withScoring = (scoring: Record<string, any>, extra: Record<string, any> = {}) =>
+      poolWith({ ...base, ...extra, scoring: { ...defaultState().scoring, ...scoring } });
+
+    it('splits tied places', () => {
+      expect(splitPlaces([10, 8, 6], 1, 2)).toBe(9);
+    });
+
+    it('scores finish-position points', () => {
+      const pool = withScoring({ mode: 'points' });
+      expect(pool.playerPoints('Charlie Three')).toBe(55); // T3: (60 + 50) / 2
+      expect(pool.playerPoints('Echo Cut')).toBe(0);
+      expect(pool.rankedTeams().map((r) => r.name)).toEqual(['Bob', 'Ann']); // 130 vs 100
+    });
+
+    it('projects earnings from the purse until official earnings post', () => {
+      const pool = withScoring({ mode: 'projected', purse: 10_000_000 });
+      expect(pool.playerProjectedEarn('Alpha One')).toBe(1_800_000);
+      expect(pool.playerProjectedEarn('Charlie Three')).toBe(590_000);
+    });
+
+    it('counts the best scores each round', () => {
+      const pool = withScoring({ mode: 'dailyBest', dailyCount: 2 });
+      expect(pool.teamDailyRounds('Ann')).toEqual([2, 4, -1, 0]); // cut golfer gets worst R3/R4
+    });
+
+    it('breaks ties by guess and splits payouts when still tied', () => {
+      const extra = {
+        users: { Ann: { code: 'a', tbGuess: -12 }, Bob: { code: 'b', tbGuess: -17 }, Cy: { code: 'c' } },
+        teams: { Ann: { picks: ['Charlie Three'], wc: {} }, Bob: { picks: ['Delta Four'], wc: {} }, Cy: { picks: ['Alpha One'], wc: {} } },
+        payouts: { p1: 300, p2: 200, p3: 100 },
+      };
+      const tied = withScoring({ mode: 'points' }, extra);
+      expect(tied.placings(tied.rankedTeams()).map((p) => p.label)).toEqual(['1', 'T2', 'T2']);
+      expect(tied.placings(tied.rankedTeams()).map((p) => p.payout)).toEqual([300, 150, 150]);
+      const guess = withScoring({ mode: 'points', tiebreakers: ['guess'] }, extra);
+      expect(guess.rankedTeams().map((r) => r.name)).toEqual(['Cy', 'Bob', 'Ann']);
+    });
+  });
 });
 
 describe('state + keys', () => {
-  it('round-trips encoded keys', () => {
-    const v = { 'J.J. Spaun': { 'a/b': 1 }, list: ['x.y'] };
-    expect(decodeKeysDeep(encodeKeysDeep(v))).toEqual(v);
-    expect(Object.keys(encodeKeysDeep<any>(v))[0]).toBe('J%2EJ%2E Spaun');
+  it('decodes legacy percent-encoded keys', () => {
+    expect(decodeKeysDeep({ 'J%2EJ%2E Spaun': { 'a%2Fb': 1 }, list: ['x.y'] })).toEqual({ 'J.J. Spaun': { 'a/b': 1 }, list: ['x.y'] });
   });
 
   it('restores array-shaped wc and bonuses from Firebase', () => {

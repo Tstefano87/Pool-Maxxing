@@ -58,8 +58,8 @@ export function GolferChip({
     <span className="chip" style={style} title={name}>
       <span className="hidden sm:inline">{name}</span>
       <span className="sm:hidden">{chipAbbr(name)}</span>
-      {wd && <span className="ml-1 rounded bg-orange/20 px-1 text-[0.55rem] text-orange">WD</span>}
-      {sub && <span className="mt-px block truncate font-mono text-[0.58rem] leading-tight text-gray-l">{sub}</span>}
+      {wd && <span className="ml-1 rounded bg-orange/20 px-1 text-[11px] text-orange">WD</span>}
+      {sub && <span className="mt-px block truncate font-mono text-[11px] leading-tight text-gray-l">{sub}</span>}
     </span>
   );
 }

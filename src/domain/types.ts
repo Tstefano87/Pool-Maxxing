@@ -2,7 +2,16 @@
 // These mirror the legacy app's state (legacy/index.html → defaultState) so its features
 // port over directly.
 
-export type User = { code: string; isAdmin?: boolean; inDraft?: boolean; email?: string };
+export type User = {
+  code: string;
+  isAdmin?: boolean;
+  inDraft?: boolean;
+  email?: string;
+  /** Hosted pools only: the member's account, to find their profile. */
+  uid?: string;
+  /** Tie-breaker: this user's guess of the winning score to par (e.g. -14). */
+  tbGuess?: number | null;
+};
 export type Team = { picks: string[]; wc: Record<string, string[]> };
 export type WcCategory = {
   label: string;
@@ -34,14 +43,24 @@ export type TournInfo = {
   par?: string;
   course?: string;
 };
+/** stroke = to par, lowest wins. earnings = official prize money only.
+ *  projected = prize money projected live from place and purse, replaced by official money.
+ *  points = finish-position points. dailyBest = best N scores in each round. */
+export type ScoringMode = 'stroke' | 'earnings' | 'points' | 'projected' | 'dailyBest';
+export type Tiebreak = 'guess' | 'playoff';
 export type Scoring = {
-  mode: 'stroke' | 'earnings';
+  mode: ScoringMode;
   scoresCount: 'all' | number | string;
   cutPenalty?: boolean;
   teamSize?: number;
   allowPostDraftSwap?: boolean;
   postDraftSwapLimit?: number;
   wcForceCount?: boolean;
+  pointsTable?: number[]; // points: index 0 = 1st place; empty = DEFAULT_POINTS
+  madeCutPoints?: number; // points: flat bonus per golfer once the cut is made
+  purse?: number; // projected: event purse in dollars
+  dailyCount?: number; // dailyBest: scores that count each round (default 4)
+  tiebreakers?: Tiebreak[]; // tried in order
 };
 export type HistoryEntry = {
   name?: string;

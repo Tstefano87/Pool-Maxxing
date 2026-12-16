@@ -33,14 +33,11 @@
       }
     ]
   },
-  "database": {
-    "rules": "database.rules.json"
-  },
   "auth": {
     "providers": {
       "emailPassword": true,
       "googleSignIn": {
-        "oAuthBrandDisplayName": "GolfPool Pro",
+        "oAuthBrandDisplayName": "Pool Maxxing",
         "supportEmail": "tstefano87@gmail.com"
       }
     }
