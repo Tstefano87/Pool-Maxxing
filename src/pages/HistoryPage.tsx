@@ -1,4 +1,8 @@
 import { Link, useParams } from 'react-router';
+import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
+import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
+import EmojiEventsRounded from '@mui/icons-material/EmojiEventsRounded';
+import MilitaryTechRounded from '@mui/icons-material/MilitaryTechRounded';
 import { PageHeader } from '../components/AppShell';
 import { usePool } from '../hooks/usePool';
 import { wcColor } from '../domain/colors';
@@ -6,7 +10,7 @@ import type { HistoryEntry } from '../domain/types';
 
 const title = (h: HistoryEntry) => (h.tournInfo?.year ? h.tournInfo.year + ' ' : '') + (h.tournInfo?.tournament || h.name || 'Tournament');
 const valStr = (v: unknown) => (typeof v === 'number' ? (v > 1000 ? '$' + v.toLocaleString() : String(v)) : String(v ?? '—'));
-const medals = ['🥇', '🥈', '🥉'];
+const MEDAL = ['#e8c96a', '#c0c0c0', '#cd7f32'];
 
 export default function HistoryPage() {
   const { id } = useParams();
@@ -26,7 +30,7 @@ export default function HistoryPage() {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {hist.map((h, i) => (
           <Link key={i} to={`/history/${i}`} className="card block p-4 transition hover:-translate-y-0.5 hover:border-gold-d">
-            <div className="font-display text-lg tracking-wider text-gold">🏆 {title(h)}</div>
+            <div className="flex items-center gap-1.5 font-display text-lg tracking-wider text-gold"><EmojiEventsRounded fontSize="small" /> {title(h)}</div>
             {h.tournInfo?.course && <div className="text-xs text-gray-l">{h.tournInfo.course}</div>}
             <div className="mt-1 text-xs text-gray-l">
               Saved {new Date(h.date).toLocaleDateString()} · {h.standings?.length || 0} teams
@@ -35,13 +39,13 @@ export default function HistoryPage() {
               <div className="mt-2 border-t border-line pt-2">
                 {h.standings.slice(0, 3).map((s, j) => (
                   <div key={j} className="flex justify-between gap-2 py-0.5 text-sm">
-                    <span>{medals[j]} {s.name}</span>
+                    <span className="flex items-center gap-1.5"><MilitaryTechRounded fontSize="small" sx={{ color: MEDAL[j] }} /> {s.name}</span>
                     <span className="font-mono text-gold">{valStr(s.val)}</span>
                   </div>
                 ))}
               </div>
             )}
-            <div className="mt-1.5 text-right text-xs text-gold-l">View full standings →</div>
+            <div className="mt-1.5 flex items-center justify-end gap-1 text-xs text-gold-l">View full standings <ChevronRightRounded fontSize="small" /></div>
           </Link>
         ))}
       </div>
@@ -55,8 +59,8 @@ function HistoryDetail({ h }: { h: HistoryEntry }) {
   const picksOf = (t?: { picks?: string[]; wc?: any }) => (t ? [...(t.picks || []), ...(Array.isArray(t.wc) ? t.wc.flat() : Object.values(t.wc || {}).flat())] : []) as string[];
   return (
     <section>
-      <Link to="/history" className="btn-ghost mb-3">← All tournaments</Link>
-      <PageHeader title={`🏆 ${title(h)}`} sub={`${h.tournInfo?.course ? h.tournInfo.course + ' · ' : ''}Archived ${new Date(h.date).toLocaleString()}`} />
+      <Link to="/history" className="btn-ghost mb-3"><ArrowBackRounded fontSize="small" /> All tournaments</Link>
+      <PageHeader title={title(h)} sub={`${h.tournInfo?.course ? h.tournInfo.course + ' · ' : ''}Archived ${new Date(h.date).toLocaleString()}`} />
       <div className="card">
         <div className="card-hd">
           <h2>Final Standings</h2>
@@ -70,7 +74,7 @@ function HistoryDetail({ h }: { h: HistoryEntry }) {
             <tbody>
               {(h.standings || []).map((s, j) => (
                 <tr key={j}>
-                  <td><span className="badge bg-tint whitespace-nowrap">{j < 3 ? `${medals[j]} ${['1st', '2nd', '3rd'][j]}` : j + 1}</span></td>
+                  <td><span className="badge gap-1 bg-tint whitespace-nowrap">{j < 3 ? <><MilitaryTechRounded sx={{ fontSize: 16, color: MEDAL[j] }} />{['1st', '2nd', '3rd'][j]}</> : j + 1}</span></td>
                   <td className="font-display text-base tracking-wider whitespace-nowrap">{s.name}</td>
                   <td className="font-mono font-bold text-gold">{valStr(s.val)}</td>
                   <td>

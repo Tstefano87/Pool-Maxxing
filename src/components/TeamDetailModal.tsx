@@ -1,4 +1,5 @@
 import { Modal } from './Modal';
+import TrackChangesRounded from '@mui/icons-material/TrackChangesRounded';
 import { Avatar } from './Avatar';
 import { GolferRow, NotCountingDivider, teamCards } from './GolferRow';
 import { usePool } from '../hooks/usePool';
@@ -28,7 +29,7 @@ export function TeamDetailModal({ team, onClose }: { team: string; onClose: () =
       </div>
       {pool.bonusesFor(team).map((b, i) => (
         <div key={i} className="mb-1 text-sm text-green-l">
-          🎯 Bonus: {b.reason} ({b.type === 'strokes' ? `-${b.val} strokes` : `-${b.val}%`})
+          <span className="inline-flex items-center gap-1"><TrackChangesRounded fontSize="small" /> Bonus: {b.reason}</span> ({b.type === 'strokes' ? `-${b.val} strokes` : `-${b.val}%`})
         </div>
       ))}
       {counted.length + dropped.length === 0 && <p className="text-sm text-gray-l">No picks yet.</p>}

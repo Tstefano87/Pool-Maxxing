@@ -1,4 +1,7 @@
 import { useMemo, useState } from 'react';
+import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
+import ScheduleRounded from '@mui/icons-material/ScheduleRounded';
+import StarRounded from '@mui/icons-material/StarRounded';
 import { PageHeader } from '../components/AppShell';
 import { EmptySlot, GolferChip } from '../components/GolferChip';
 import { TeamDetailModal } from '../components/TeamDetailModal';
@@ -75,7 +78,7 @@ export default function StandingsPage() {
     (earn ? 'Earnings' : 'Stroke Play') +
     ` · ${teamSize} picks, ${sc === 'all' ? 'all count' : 'best ' + sc + ' count'}` +
     (wcOn.length ? ' · WC: ' + wcOn.map((c) => c.label + (c.slots ? ` (${c.slots})` : '')).join(', ') : '') +
-    (preTourn ? ' · 🏌️ Tournament has not yet begun' : '');
+    (preTourn ? " · Tournament hasn't started" : '');
 
   const valStr = ({ name, val, hasPicks }: RankedTeam) => {
     if (!hasPicks) return '—';
@@ -95,7 +98,7 @@ export default function StandingsPage() {
       <PageHeader eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')} title={ti.pool || 'Golf Pool'} sub={rules} />
 
       {preTourn && (
-        <div className="card mb-4 border-gold-d p-4 text-center font-display tracking-wider text-gold">🏌️ Tournament has not yet begun</div>
+        <div className="card mb-4 flex items-center justify-center gap-2 border-gold-d p-4 text-center font-display tracking-wider text-gold"><ScheduleRounded fontSize="small" /> Tournament hasn't started</div>
       )}
 
       {top3.length > 0 && (
@@ -119,7 +122,7 @@ export default function StandingsPage() {
                 </span>
                 <div className="relative mb-2 flex items-center justify-between">
                   <span className="rounded px-2 py-0.5 font-mono text-[0.6rem] font-bold tracking-widest" style={{ color: p.color, background: p.bg, border: `1px solid ${p.bd}` }}>
-                    {i === 0 ? '★ ' : ''}
+                    {i === 0 && <StarRounded sx={{ fontSize: 12, verticalAlign: '-1px', mr: 0.25 }} />}
                     {p.label}
                   </span>
                   {showPay && r.hasPicks && !preTourn && pay[i] != null && <span className="font-mono text-xs text-green-l">{money(pay[i]!)}</span>}
@@ -166,7 +169,7 @@ export default function StandingsPage() {
                   <td>
                     <span className="badge bg-tint text-gray-l">{r.hasPicks && !preTourn && r.val !== null ? i + 1 : '—'}</span>
                   </td>
-                  <td className="whitespace-nowrap font-display text-base tracking-wider">{r.name} <span className="text-[0.63rem] text-gray-l">↗</span></td>
+                  <td className="whitespace-nowrap font-display text-base tracking-wider">{r.name} <OpenInNewRounded sx={{ fontSize: 12, color: 'var(--gray-l)', verticalAlign: '0' }} /></td>
                   <td className="font-mono font-bold whitespace-nowrap text-gold">{valStr(r)}</td>
                   {showBonus && <td className="font-mono text-xs text-green-l">{preTourn ? '—' : fmtBonus(pool.bonusesFor(r.name))}</td>}
                   {showPay && <td className="font-mono text-green-l">{i < 3 && r.hasPicks && !preTourn && pay[i] != null ? money(pay[i]!) : '—'}</td>}

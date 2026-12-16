@@ -1,7 +1,13 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router';
 import { authMessage, useAuth } from '../hooks/useAuth';
-import { AuthCard, Divider, FormError, FormNotice, GoogleButton } from '../components/AuthCard';
+import { Alert, Button, Checkbox, FormControlLabel, Link, TextField } from '@mui/material';
+import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
+import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
+import MarkEmailUnreadRounded from '@mui/icons-material/MarkEmailUnreadRounded';
+import PersonSearchRounded from '@mui/icons-material/PersonSearchRounded';
+import RefreshRounded from '@mui/icons-material/RefreshRounded';
+import { AuthCard, Divider, FormError, FormNotice, GoogleButton, PasswordField } from '../components/AuthCard';
 import { isAuthHost } from '../lib/hosts';
 import { Loading } from '../components/guards';
 
@@ -65,23 +71,31 @@ function SignedOut() {
   }
 
   const title = mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create your account' : 'Reset your password';
+  const intro =
+    mode === 'signin'
+      ? 'Check the standings, your team and the draft.'
+      : mode === 'signup'
+        ? "Use the email the pool admin has for you. That's how your account finds your team."
+        : "Enter your account email and we'll send you a link to choose a new password.";
 
   return (
     <AuthCard
+      title={title}
+      intro={intro}
       footer={
         mode === 'signin' ? (
-          <>New to the pool? <button className="cursor-pointer text-gold hover:underline" onClick={() => go('signup')}>Create an account</button></>
+          <>New to the pool? <Link component="button" type="button" color="secondary" onClick={() => go('signup')}>Create an account</Link></>
         ) : (
-          <button className="cursor-pointer text-gold hover:underline" onClick={() => go('signin')}>← Back to sign in</button>
+          <Link component="button" type="button" color="secondary" onClick={() => go('signin')} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+            <ArrowBackRounded fontSize="small" /> Back to sign in
+          </Link>
         )
       }
     >
-      <h2 className="mb-4 text-center font-display text-2xl tracking-wider text-cream">{title}</h2>
-
       {mode !== 'forgot' && !isAuthHost() && (
-        <p className="mb-4 rounded-lg border border-line px-3 py-2 text-center text-xs text-gray-l">
+        <Alert severity="info" variant="outlined" sx={{ mb: 3 }}>
           Preview link: Google sign-in only works on the live site. Use your email and password here.
-        </p>
+        </Alert>
       )}
       {mode !== 'forgot' && isAuthHost() && (
         <>
@@ -90,74 +104,59 @@ function SignedOut() {
             label={mode === 'signup' ? 'Sign up with Google' : 'Continue with Google'}
             onClick={() => run(signInWithGoogle)}
           />
-          <Divider label="or with email" />
+          <Divider label="or use your email" />
         </>
       )}
-      {mode === 'forgot' && (
-        <p className="mb-4 text-center text-sm text-gray-l">Enter your account email and we'll send you a link to choose a new password.</p>
-      )}
 
-      <form onSubmit={submit} noValidate>
-        <label className="label" htmlFor="email">Email</label>
-        <input
-          id="email"
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        <TextField
+          label="Email"
           type="email"
-          className="field mb-3"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           autoComplete="email"
-          inputMode="email"
           required
           autoFocus
+          slotProps={{ htmlInput: { inputMode: 'email' } }}
         />
         {mode !== 'forgot' && (
-          <>
-            <div className="flex items-baseline justify-between">
-              <label className="label" htmlFor="password">Password</label>
-              {mode === 'signin' && (
-                <button type="button" className="cursor-pointer text-xs text-gray-l hover:text-gold" onClick={() => go('forgot')}>
-                  Forgot password?
-                </button>
-              )}
-            </div>
-            <input
-              id="password"
-              type="password"
-              className="field mb-3"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              required
-            />
-          </>
+          <PasswordField
+            label="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+            required
+            helperText={mode === 'signup' ? 'At least 8 characters' : undefined}
+          />
         )}
         {mode === 'signup' && (
-          <>
-            <label className="label" htmlFor="confirm">Confirm password</label>
-            <input
-              id="confirm"
-              type="password"
-              className="field mb-2"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
-            <p className="mb-3 text-xs text-gray-l">Use the email the admin has on file for you — that's how your account finds your team. We'll email you a link to verify it.</p>
-          </>
+          <PasswordField
+            label="Confirm password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            autoComplete="new-password"
+            required
+            error={!!confirm && confirm !== password}
+            helperText={confirm && confirm !== password ? "Passwords don't match" : ' '}
+          />
         )}
         {mode === 'signin' && (
-          <label className="mb-4 flex items-center gap-2 text-sm text-gray-l">
-            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="accent-green-l" />
-            Keep me signed in on this device
-          </label>
+          <div className="-my-1 flex items-center justify-between">
+            <FormControlLabel
+              control={<Checkbox checked={remember} onChange={(e) => setRemember(e.target.checked)} color="secondary" />}
+              label="Keep me signed in"
+            />
+            <Link component="button" type="button" color="secondary" onClick={() => go('forgot')}>
+              Forgot password?
+            </Link>
+          </div>
         )}
-        <button className="btn w-full" disabled={busy || !email.trim()}>
+        <Button type="submit" variant="contained" size="large" disabled={busy || !email.trim()} sx={{ py: 1.2 }}>
           {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Send reset link'}
-        </button>
-        <FormError>{err}</FormError>
-        <FormNotice>{notice}</FormNotice>
+        </Button>
       </form>
+      <FormError>{err}</FormError>
+      <FormNotice>{notice}</FormNotice>
     </AuthCard>
   );
 }
@@ -212,23 +211,24 @@ function VerifyEmail() {
 
   return (
     <AuthCard
-      footer={
-        <button className="cursor-pointer text-gold hover:underline" onClick={logout}>Use a different account</button>
+      icon={<MarkEmailUnreadRounded />}
+      title="Verify your email"
+      intro={
+        <>
+          We sent a link to <b className="text-cream">{fbUser?.email}</b>. Click it, then come back here. It can take a
+          few minutes, so check Spam too.
+        </>
       }
+      footer={<Link component="button" type="button" color="secondary" onClick={logout}>Use a different account</Link>}
     >
-      <div className="text-center">
-        <div className="mb-2 text-4xl" aria-hidden="true">✉️</div>
-        <h2 className="mb-2 font-display text-2xl tracking-wider text-cream">Verify your email</h2>
-        <p className="text-sm text-gray-l">
-          We sent a verification link to <b className="text-cream">{fbUser?.email}</b>. Click it to activate your account, then come back here. It can take a few minutes; check your Spam folder too.
-        </p>
+      <div className="flex flex-col gap-2">
+        <Button variant="contained" size="large" onClick={check} disabled={busy} sx={{ py: 1.2 }}>
+          {busy ? 'Checking…' : "I've verified my email"}
+        </Button>
+        <Button variant="outlined" color="inherit" onClick={resend} disabled={cooldown > 0} sx={{ borderColor: 'divider' }}>
+          {cooldown > 0 ? `Resend email (${cooldown}s)` : 'Resend email'}
+        </Button>
       </div>
-      <button className="btn mt-5 w-full" onClick={check} disabled={busy}>
-        {busy ? 'Checking…' : "I've verified my email"}
-      </button>
-      <button className="btn-ghost mt-2 w-full" onClick={resend} disabled={cooldown > 0}>
-        {cooldown > 0 ? `Resend email (${cooldown}s)` : 'Resend email'}
-      </button>
       <FormError>{err}</FormError>
       <FormNotice>{notice}</FormNotice>
     </AuthCard>
@@ -238,17 +238,24 @@ function VerifyEmail() {
 function NoTeam() {
   const { fbUser, logout } = useAuth();
   return (
-    <AuthCard>
-      <div className="text-center">
-        <div className="mb-2 text-4xl" aria-hidden="true">⛳</div>
-        <h2 className="mb-2 font-display text-2xl tracking-wider text-cream">No team found</h2>
-        <p className="text-sm text-gray-l">
-          You're signed in as <b className="text-cream">{fbUser?.email}</b>, but no player in the pool has that email.
-        </p>
-        <p className="mt-3 text-sm text-gray-l">Ask the pool admin to add this email to your player, then refresh this page.</p>
+    <AuthCard
+      icon={<PersonSearchRounded />}
+      title="No team found"
+      intro={
+        <>
+          You're signed in as <b className="text-cream">{fbUser?.email}</b>, but no player in the pool has that email. Ask
+          the pool admin to add it to your player, then refresh.
+        </>
+      }
+    >
+      <div className="flex flex-col gap-2">
+        <Button variant="contained" size="large" startIcon={<RefreshRounded />} onClick={() => window.location.reload()} sx={{ py: 1.2 }}>
+          Refresh
+        </Button>
+        <Button variant="outlined" color="inherit" onClick={logout} sx={{ borderColor: 'divider' }}>
+          Sign in with a different account
+        </Button>
       </div>
-      <button className="btn-ghost mt-5 w-full" onClick={() => window.location.reload()}>Refresh</button>
-      <button className="btn mt-2 w-full" onClick={logout}>Sign in with a different account</button>
     </AuthCard>
   );
 }
@@ -256,15 +263,18 @@ function NoTeam() {
 function DataError() {
   const { dataError, logout } = useAuth();
   return (
-    <AuthCard>
-      <div className="text-center">
-        <div className="mb-2 text-4xl" aria-hidden="true">⚠️</div>
-        <h2 className="mb-2 font-display text-2xl tracking-wider text-cream">Can't load the pool</h2>
-        <p className="text-sm text-gray-l">You're signed in, but the pool data couldn't be loaded. Try again in a moment.</p>
-        {dataError && <p className="mt-3 break-words font-mono text-xs text-gray-l">{dataError}</p>}
+    <AuthCard
+      icon={<ErrorOutlineRounded />}
+      title="Can't load the pool"
+      intro="You're signed in, but the pool data didn't load. Try again in a moment."
+    >
+      {dataError && <Alert severity="error" variant="outlined" sx={{ mb: 2 }}>{dataError}</Alert>}
+      <div className="flex flex-col gap-2">
+        <Button variant="contained" size="large" startIcon={<RefreshRounded />} onClick={() => window.location.reload()} sx={{ py: 1.2 }}>
+          Try again
+        </Button>
+        <Button variant="outlined" color="inherit" onClick={logout} sx={{ borderColor: 'divider' }}>Sign out</Button>
       </div>
-      <button className="btn mt-5 w-full" onClick={() => window.location.reload()}>Try again</button>
-      <button className="btn-ghost mt-2 w-full" onClick={logout}>Sign out</button>
     </AuthCard>
   );
 }

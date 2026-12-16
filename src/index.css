@@ -1,3 +1,6 @@
+/* Layer order: Tailwind base, then MUI, then Tailwind components/utilities, so
+   utility classes win over MUI styles. MUI writes into the `mui` layer (see MuiProvider). */
+@layer theme, base, mui, components, utilities;
 @import "tailwindcss";
 
 /* Theme values copied from the legacy app's :root and [data-theme="light"] blocks. */

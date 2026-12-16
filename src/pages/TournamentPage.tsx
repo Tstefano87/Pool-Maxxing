@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react';
+import PersonRounded from '@mui/icons-material/PersonRounded';
+import ScheduleRounded from '@mui/icons-material/ScheduleRounded';
 import { PageHeader } from '../components/AppShell';
 import { useAuth } from '../hooks/useAuth';
 import { usePool } from '../hooks/usePool';
@@ -124,10 +126,10 @@ export default function TournamentPage() {
       <PageHeader
         eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')}
         title={`${ti.tournament || 'Tournament'} Leaderboard`}
-        sub={`Par ${ti.par || '72'}${ti.course ? ' · ' + ti.course : ''}${!started && hasTee ? ' · ⏰ Tee times posted' : ''}`}
+        sub={`Par ${ti.par || '72'}${ti.course ? ' · ' + ti.course : ''}${!started && hasTee ? ' · Tee times posted' : ''}`}
       />
       {!started && !hasTee && (
-        <div className="card mb-4 p-4 text-center font-display tracking-wider text-gold">🏌️ Tournament has not yet begun — showing the field by world ranking</div>
+        <div className="card mb-4 flex items-center justify-center gap-2 p-4 text-center font-display tracking-wider text-gold"><ScheduleRounded fontSize="small" /> Tournament hasn't started. Showing the field by world ranking.</div>
       )}
       <div className="card">
         <div className="card-hd">
@@ -135,7 +137,7 @@ export default function TournamentPage() {
           <div className="flex items-center gap-2">
             {lastSync && <span className="font-mono text-[0.65rem] text-gray-l">Synced {lastSync.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>}
             <button className="btn-ghost" onClick={() => setPickedOnly((v) => !v)} style={pickedOnly ? { outline: '1px solid var(--green-l)' } : undefined}>
-              👤 {pickedOnly ? 'Picked only' : 'All players'}
+              <PersonRounded fontSize="small" /> {pickedOnly ? 'Picked only' : 'All players'}
             </button>
           </div>
         </div>
@@ -160,7 +162,7 @@ export default function TournamentPage() {
             <tbody>
               {!visible.length && (
                 <tr>
-                  <td colSpan={12} className="py-7 text-center text-gray-l">{pickedOnly ? 'No picked players yet' : '⏳ Waiting for scores…'}</td>
+                  <td colSpan={12} className="py-7 text-center text-gray-l">{pickedOnly ? 'No picked players yet' : 'Waiting for scores…'}</td>
                 </tr>
               )}
               {visible.map((r: any) => {
@@ -190,7 +192,7 @@ export default function TournamentPage() {
                 const tt = p.betweenRounds ? pool.teeTime(p.name) : null;
                 const thru = p.cut ? 'CUT' : p.wd ? 'WD' : tt ? fmtThru(tt) : fmtThru(p.thru);
                 const etIdx = etPlayers.indexOf(p.name);
-                const divider = !cutShown && p.cut && !wd ? ((cutShown = true), '✂ CUT LINE') : !wdShown && wd ? ((wdShown = true), '⚠ WITHDRAWN') : null;
+                const divider = !cutShown && p.cut && !wd ? ((cutShown = true), 'CUT LINE') : !wdShown && wd ? ((wdShown = true), 'WITHDRAWN') : null;
                 return [
                   divider && (
                     <tr key={p.name + '-div'}>

@@ -16,7 +16,7 @@ export default function MyTeamPage() {
       <section>
         <PageHeader title="My Team" sub="No picks yet." />
         <div className="card p-5 text-center text-sm text-gray-l">
-          Your team will show here once you've drafted. <Link to="/draft" className="text-gold underline">Go to the draft →</Link>
+          Your team will show here once you've drafted. <Link to="/draft" className="text-gold underline">Go to the draft</Link>
         </div>
       </section>
     );

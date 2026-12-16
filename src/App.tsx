@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import { PoolProvider } from './hooks/usePool';
 import { AuthProvider } from './hooks/useAuth';
+import { MuiProvider } from './theme/MuiProvider';
 import { AppShell } from './components/AppShell';
 import { RequireAdmin, RequireAuth } from './components/guards';
 import LoginPage from './pages/LoginPage';
@@ -14,6 +15,7 @@ import ComingSoonPage from './pages/ComingSoonPage';
 
 export default function App() {
   return (
+    <MuiProvider>
     <AuthProvider>
       <PoolProvider>
         <BrowserRouter>
@@ -34,5 +36,6 @@ export default function App() {
         </BrowserRouter>
       </PoolProvider>
     </AuthProvider>
+    </MuiProvider>
   );
 }

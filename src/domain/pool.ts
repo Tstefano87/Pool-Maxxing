@@ -396,5 +396,5 @@ export function fmtBonus(b: BonusAward[]) {
   if (!b.length) return '—';
   const s = b.filter((x) => x.type === 'strokes').reduce((a, x) => a + x.val, 0);
   const p = b.filter((x) => x.type === 'pct').reduce((a, x) => a + x.val, 0);
-  return [s ? '-' + s + '🎯' : '', p ? '-' + p + '%🎯' : ''].filter(Boolean).join(' ') || '—';
+  return [s ? `-${s} str` : '', p ? `-${p}%` : ''].filter(Boolean).join(' ') || '—';
 }

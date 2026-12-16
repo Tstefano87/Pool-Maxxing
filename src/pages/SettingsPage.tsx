@@ -1,4 +1,9 @@
 import { useState } from 'react';
+import { Alert, Button } from '@mui/material';
+import DarkModeRounded from '@mui/icons-material/DarkModeRounded';
+import LightModeRounded from '@mui/icons-material/LightModeRounded';
+import LockResetRounded from '@mui/icons-material/LockResetRounded';
+import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import { PageHeader } from '../components/AppShell';
 import { authMessage, useAuth } from '../hooks/useAuth';
 import { usePool } from '../hooks/usePool';
@@ -18,12 +23,15 @@ export default function SettingsPage() {
         <div className="card-hd"><h2>Appearance</h2></div>
         <div className="flex items-center justify-between gap-3 p-4">
           <div>
-            <div className="font-semibold">{theme === 'dark' ? '🌙 Dark mode' : '☀️ Light mode'}</div>
+            <div className="flex items-center gap-1.5 font-semibold">
+              {theme === 'dark' ? <DarkModeRounded fontSize="small" /> : <LightModeRounded fontSize="small" />}
+              {theme === 'dark' ? 'Dark mode' : 'Light mode'}
+            </div>
             <div className="text-xs text-gray-l">{pinned ? 'Set on this device' : 'Following your system setting'}</div>
           </div>
           <div className="flex gap-2">
-            {pinned && <button className="btn-ghost" onClick={reset}>Use system</button>}
-            <button className="btn-ghost" onClick={toggle}>Switch to {theme === 'dark' ? 'light' : 'dark'}</button>
+            {pinned && <Button color="inherit" onClick={reset}>Use system</Button>}
+            <Button variant="outlined" color="secondary" onClick={toggle}>Switch to {theme === 'dark' ? 'light' : 'dark'}</Button>
           </div>
         </div>
       </div>
@@ -78,17 +86,19 @@ function Account() {
       <div className="card-hd"><h2>Account</h2></div>
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 p-4 pb-2 text-sm">
         <dt className="text-gray-l">Email</dt><dd className="truncate">{fbUser?.email}</dd>
-        <dt className="text-gray-l">Team</dt><dd>{session?.user}{session?.isAdmin ? ' ★ admin' : ''}</dd>
+        <dt className="text-gray-l">Team</dt><dd>{session?.user}{session?.isAdmin ? ' (admin)' : ''}</dd>
         <dt className="text-gray-l">Sign-in</dt>
         <dd>{[providers.includes('google.com') && 'Google', hasPassword && 'Email & password'].filter(Boolean).join(' · ') || '—'}</dd>
       </dl>
       <div className="flex flex-wrap items-center gap-2 p-4 pt-2">
         {hasPassword && (
-          <button className="btn-ghost" onClick={reset} disabled={busy}>Email me a password reset link</button>
+          <Button variant="outlined" color="secondary" startIcon={<LockResetRounded />} onClick={reset} disabled={busy}>
+            Email me a password reset link
+          </Button>
         )}
-        <button className="btn-ghost" onClick={logout}>Sign out</button>
-        {msg && <span className={'text-sm ' + (msg.ok ? 'text-green-l' : 'text-red-l')}>{msg.text}</span>}
+        <Button color="inherit" startIcon={<LogoutRounded />} onClick={logout}>Sign out</Button>
       </div>
+      {msg && <Alert severity={msg.ok ? 'success' : 'error'} variant="outlined" sx={{ mx: 2, mb: 2 }}>{msg.text}</Alert>}
     </div>
   );
 }
