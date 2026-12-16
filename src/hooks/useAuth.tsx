@@ -16,6 +16,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
+import { authContinueUrl } from '../lib/hosts';
 import { usePool } from './usePool';
 import { teamForEmail } from '../domain/members';
 
@@ -51,7 +52,6 @@ type FirebaseUserValue = {
 const AuthContext = createContext<FirebaseUserValue | null>(null);
 
 /** Where links in verification / reset emails send people back to. */
-const continueUrl = () => ({ url: window.location.origin + '/login' });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [fbUser, setFbUser] = useState<User | null>(null);
@@ -76,7 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signUp = useCallback(async (email: string, password: string) => {
     await setPersistence(auth, browserLocalPersistence);
     const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    await sendEmailVerification(cred.user, continueUrl());
+    await sendEmailVerification(cred.user, authContinueUrl());
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
@@ -94,7 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const sendReset = useCallback(async (email: string) => {
     try {
-      await sendPasswordResetEmail(auth, email.trim(), continueUrl());
+      await sendPasswordResetEmail(auth, email.trim(), authContinueUrl());
     } catch (e: any) {
       // Don't reveal whether an account exists for this email.
       if (e?.code !== 'auth/user-not-found') throw e;
@@ -102,7 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const resendVerification = useCallback(async () => {
-    if (auth.currentUser) await sendEmailVerification(auth.currentUser, continueUrl());
+    if (auth.currentUser) await sendEmailVerification(auth.currentUser, authContinueUrl());
   }, []);
 
   const checkVerified = useCallback(async () => {

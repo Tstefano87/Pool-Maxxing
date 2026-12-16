@@ -46,6 +46,27 @@ Plain npm scripts work too: `npm run dev`, `npm test`, `npm run build`.
 
 `npm run dev:mock` renders a local snapshot instead of the live database: put a file shaped like `{ "golfpool": { "state": …, "scores": … } }` at `mock/seed.json` (git-ignored). Use test access codes in it — never commit real ones.
 
+## Automatic deploys (GitHub Actions)
+
+| When | Workflow | What happens |
+|---|---|---|
+| A pull request into `master` is opened or updated | [preview.yml](.github/workflows/preview.yml) | Tests, builds, and deploys a temporary preview link (expires 7 days after the last push). The link is posted as a PR comment. |
+| A push to `master` (e.g. a merged PR) | [deploy.yml](.github/workflows/deploy.yml) | Tests, builds, and deploys to the live site, https://pool-maxxing.web.app. Can also be re-run by hand from the Actions tab. |
+
+A failing test or build stops the deploy. Pull requests from forks don't deploy (they can't see the secret).
+
+**On preview links**, sign in with email and password: Google sign-in only works on authorized domains (`localhost`, `pool-maxxing.web.app`, `pool-maxxing.firebaseapp.com`), and links in verification/reset emails send people to the live site. Previews use the **same live Firestore data** as production.
+
+### One-time setup: the deploy secret
+
+Both workflows need a GitHub secret named `FIREBASE_SERVICE_ACCOUNT_POOL_MAXXING`: a Google service account key that's allowed to deploy Hosting. The Firebase CLI can create it and store it in GitHub for you:
+
+```bash
+firebase init hosting:github
+```
+
+Answer: repository `Tstefano87/Pool-Maxxing`; **No** to "set up the workflow to run a build script" and **No** to "automatic deployment when a PR is merged". This repo already has its workflows; if the CLI writes `firebase-hosting-*.yml` files anyway, delete them.
+
 ## Deploy (Firebase Hosting, Spark plan)
 
 The Firebase CLI must be signed in to an account that can see `pool-maxxing`.

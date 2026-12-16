@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router';
 import { authMessage, useAuth } from '../hooks/useAuth';
 import { AuthCard, Divider, FormError, FormNotice, GoogleButton } from '../components/AuthCard';
+import { isAuthHost } from '../lib/hosts';
 import { Loading } from '../components/guards';
 
 type Mode = 'signin' | 'signup' | 'forgot';
@@ -77,7 +78,12 @@ function SignedOut() {
     >
       <h2 className="mb-4 text-center font-display text-2xl tracking-wider text-cream">{title}</h2>
 
-      {mode !== 'forgot' && (
+      {mode !== 'forgot' && !isAuthHost() && (
+        <p className="mb-4 rounded-lg border border-line px-3 py-2 text-center text-xs text-gray-l">
+          Preview link: Google sign-in only works on the live site. Use your email and password here.
+        </p>
+      )}
+      {mode !== 'forgot' && isAuthHost() && (
         <>
           <GoogleButton
             disabled={busy}
