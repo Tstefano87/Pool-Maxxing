@@ -1,0 +1,27 @@
+rules_version = '2';
+
+// Pool data lives in two documents: golfpool/state (settings, players, teams, draft)
+// and golfpool/scores (live scores). Admins are listed in admins/{lowercase email}.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isAdmin() {
+      return verified()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
+    }
+
+    match /golfpool/{docId} {
+      allow read: if verified();
+      allow write: if isAdmin();
+    }
+
+    // Admins can see and manage the admin list; nobody else can read it.
+    match /admins/{email} {
+      allow read, write: if isAdmin();
+    }
+
+    // Everything else is closed.
+  }
+}
