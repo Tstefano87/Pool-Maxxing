@@ -3,27 +3,39 @@
 @layer theme, base, mui, components, utilities;
 @import "tailwindcss";
 
-/* Theme values copied from the legacy app's :root and [data-theme="light"] blocks. */
+/* Palette after masters.com: Augusta green #006747, green #107d57, red #ba0c2f, yellow #fce300,
+   pale green #c0dc8f, grays #53565a / #6b6f73 / #f2f2f2. Token names are kept from the legacy
+   app: "gold" is the accent used for headings and highlights, "cream" is body text.
+   Scores follow the Masters convention: under par red, over par green. */
 :root {
-  --bg: #0d1a10; --bg2: #111f15; --bg3: #162019; --border: #243d2a;
-  --green: #1d6b3e; --green-l: #2fa05a; --green-d: #14512d;
-  --gold: #c9a84c; --gold-l: #d4b455; --gold-d: #8a6e28;
-  --cream: #f0ead8; --gray: #738a78; --gray-l: #8a9e90;
-  --red: #b84040; --red-l: #e05555; --blue: #3a7bc8; --orange: #e09020;
-  --score-up: #4ade80; --score-dn: #f87171; --cut-color: #d22b2b;
-  --nav-bg: rgba(13, 26, 16, 0.95); --bg-deep: #0f2018;
+  /* Dark mode: neutral warm grays (like Claude's dark theme) with Masters green.
+     Fills use the exact #006747; green text uses #2a9d6e, the same green lifted
+     just enough to read on gray (#006747 text would be 2.2:1). */
+  --bg: #262624; --bg2: #30302e; --bg3: #3a3a37; --border: #45453f;
+  --green: #006747; --green-l: #107d57; --green-d: #00553b;
+  --sidebar: #1c1c1b;
+  --gold: #2a9d6e; --gold-l: #35ad7c; --gold-d: #1f7f59;
+  --yellow: #fce300;
+  --cream: #f2f1ec; --gray: #8f8e87; --gray-l: #b4b2aa;
+  --red: #e0485f; --red-l: #ff6b7f; --blue: #3a7bc8; --orange: #e09020;
+  --score-up: #ff6b7f; --score-dn: #2a9d6e; --cut-color: #ff6b7f;
+  --nav-bg: rgba(38, 38, 36, 0.95); --bg-deep: #2b2b29;
   --tint: rgba(255, 255, 255, 0.04); --tint-hi: rgba(255, 255, 255, 0.08);
-  --card-shadow: 0 4px 24px rgba(0, 0, 0, 0.45);
-  --modal-shadow: 0 24px 64px rgba(0, 0, 0, 0.8);
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --modal-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
   color-scheme: dark;
 }
 [data-theme="light"] {
-  --bg: #f5f0e8; --bg2: #faf7f2; --bg3: #ede8dc; --border: #d6ccb8;
-  --cream: #1a2a1e; --gray: #4a5a50; --gray-l: #6a7e70;
-  --gold-l: #8a6418; --score-up: #15803d; --score-dn: #dc2626; --red-l: #b83030;
-  --nav-bg: rgba(245, 240, 232, 0.97); --bg-deep: #e8e0d0;
-  --tint: rgba(0, 0, 0, 0.04); --tint-hi: rgba(0, 0, 0, 0.07);
-  --card-shadow: 0 4px 24px rgba(0, 0, 0, 0.1);
+  --bg: #f2f2f2; --bg2: #ffffff; --bg3: #f7f7f5; --border: #dcdcd7;
+  --green: #006747; --green-l: #107d57; --green-d: #006747;
+  --gold: #006747; --gold-l: #107d57; --gold-d: #6b6f73;
+  --cream: #1a1a1a; --gray: #6b6f73; --gray-l: #53565a;
+  --red: #ba0c2f; --red-l: #ba0c2f;
+  --score-up: #ba0c2f; --score-dn: #006747; --cut-color: #ba0c2f;
+  --sidebar: #006747;
+  --nav-bg: rgba(242, 242, 242, 0.97); --bg-deep: #e7ece9;
+  --tint: rgba(0, 0, 0, 0.03); --tint-hi: rgba(0, 0, 0, 0.06);
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   --modal-shadow: 0 24px 64px rgba(0, 0, 0, 0.18);
   color-scheme: light;
 }
@@ -40,6 +52,8 @@
   --color-gold: var(--gold);
   --color-gold-l: var(--gold-l);
   --color-gold-d: var(--gold-d);
+  --color-yellow: var(--yellow);
+  --color-sidebar: var(--sidebar);
   --color-cream: var(--cream);
   --color-gray: var(--gray);
   --color-gray-l: var(--gray-l);
@@ -51,15 +65,25 @@
   --color-cut: var(--cut-color);
   --color-tint: var(--tint);
   --color-tint-hi: var(--tint-hi);
-  --font-display: "Bebas Neue", sans-serif;
-  --font-body: "Crimson Pro", Georgia, serif;
-  --font-mono: "Noticia Text", Georgia, serif;
+  /* Free stand-ins for masters.com's licensed Tiempos Headline and Benton Sans. */
+  --font-display: "Newsreader", "Times New Roman", serif;
+  --font-body: "Libre Franklin", Arial, Helvetica, sans-serif;
+  --font-mono: "Libre Franklin", Arial, Helvetica, sans-serif;
+  /* The serif headings read best without the wide tracking Bebas needed. */
+  --tracking-wide: 0;
+  --tracking-wider: 0;
+  --tracking-widest: 0.06em;
   --shadow-card: var(--card-shadow);
   --shadow-modal: var(--modal-shadow);
 }
 
 @layer base {
   html { scroll-behavior: smooth; }
+  .font-mono { font-variant-numeric: tabular-nums; }
+  /* Swap images per theme (dark is the default; light sets data-theme="light"). */
+  :root:not([data-theme="light"]) .dark-hide { display: none; }
+  [data-theme="light"] .light-hide { display: none; }
+  .font-display { font-weight: 500; }
   body {
     @apply bg-bg font-body text-cream antialiased min-h-screen leading-normal;
     -webkit-tap-highlight-color: transparent;

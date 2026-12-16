@@ -18,19 +18,13 @@ export function AuthCard({ title, intro, icon, children, footer }: {
 
   return (
     <div className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-      <section className="relative hidden overflow-hidden bg-green-d text-white lg:flex lg:flex-col lg:justify-between lg:p-12">
-        <img
-          src="/logo-mark.png"
-          alt=""
-          aria-hidden="true"
-          className="pointer-events-none absolute -bottom-32 -right-32 w-[520px] max-w-none rounded-[80px] opacity-[0.07] grayscale"
-        />
-        <span className="flex items-center gap-3 font-display text-4xl tracking-[4px]">
-          <img src="/logo-mark.png" alt="" className="h-12 w-12 rounded-lg" />
-          <span><span className="text-gold">GOLF</span>POOL</span>
+      <section className="relative hidden overflow-hidden bg-sidebar text-white lg:flex lg:flex-col lg:justify-between lg:p-12">
+        <span className="relative flex items-center gap-4 font-display text-4xl">
+          <img src="/logo-on-dark.png" alt="" className="h-14 w-auto" />
+          <span>Pool Maxxing</span>
         </span>
         <div className="relative max-w-md">
-          <p className="font-display text-7xl leading-[0.95] tracking-wide">
+          <p className="font-display text-6xl leading-[1.05]">
             Draft six golfers. Beat your friends.
           </p>
           <p className="mt-5 text-lg text-white/70">
@@ -42,12 +36,13 @@ export function AuthCard({ title, intro, icon, children, footer }: {
 
       <section className="flex flex-col items-center justify-center px-4 py-10 sm:px-8">
         <div className="w-full max-w-md">
-          <span className="mb-10 flex items-center gap-2.5 font-display text-3xl tracking-[3px] lg:hidden">
-            <img src="/logo-mark.png" alt="" className="h-10 w-10 rounded-lg" />
-            <span><span className="text-gold">GOLF</span><span className="text-cream">POOL</span></span>
+          <span className="mb-10 flex items-center gap-3 font-display text-3xl text-gold lg:hidden">
+            <img src="/logo.png" alt="" className="h-12 w-auto dark-hide" />
+            <img src="/logo-on-dark.png" alt="" className="h-12 w-auto light-hide" />
+            <span>Pool Maxxing</span>
           </span>
-          {icon && <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-green/20 text-gold">{icon}</div>}
-          <h1 className="font-display text-5xl leading-none tracking-wide text-cream">{title}</h1>
+          {icon && <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-green/15 text-gold">{icon}</div>}
+          <h1 className="font-display text-5xl leading-tight text-gold">{title}</h1>
           {intro && <div className="mt-2 text-lg text-gray-l">{intro}</div>}
           <div className="mt-8">{children}</div>
           {footer && <div className="mt-8 text-gray-l">{footer}</div>}

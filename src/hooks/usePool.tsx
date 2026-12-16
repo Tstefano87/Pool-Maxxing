@@ -1,15 +1,26 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { doc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, onSnapshot } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { SCORES_DOC, STATE_DOC } from '../lib/paths';
 import { decodeKeysDeep } from '../lib/keys';
 import { defaultState, mergeState } from '../domain/state';
 import { Pool } from '../domain/pool';
 import type { Live } from '../domain/types';
+import type { Profile } from '../domain/profile';
+import { PROFILES } from '../lib/profiles';
 import { useFirebaseUser } from './useAuth';
 
 type Status = 'idle' | 'connecting' | 'live' | 'offline' | 'error';
-type PoolValue = { pool: Pool; loaded: boolean; status: Status; error: string | null };
+type PoolValue = {
+  pool: Pool;
+  loaded: boolean;
+  status: Status;
+  error: string | null;
+  /** Every account's profile, once loaded (null until then). */
+  profiles: Profile[] | null;
+  /** Profile of the pool player with this team name, matched by email. */
+  profileForTeam: (team: string) => Profile | undefined;
+};
 type Scores = { liveScores?: Record<string, Live>; lastScoreSync?: any } | null;
 
 const PoolContext = createContext<PoolValue | null>(null);
@@ -28,12 +39,14 @@ export function PoolProvider({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [status, setStatus] = useState<Status>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [profiles, setProfiles] = useState<Profile[] | null>(null);
 
   useEffect(() => {
     setRaw(null);
     setScores(null);
     setLoaded(false);
     setError(null);
+    setProfiles(null);
     if (!readerUid) {
       setStatus('idle');
       return;
@@ -51,6 +64,7 @@ export function PoolProvider({ children }: { children: ReactNode }) {
           setScores(decodeKeysDeep(j.golfpool.scores));
           setLoaded(true);
           setStatus('live');
+          setProfiles(j.profiles ?? []);
         })
         .catch((e) => {
           setStatus('error');
@@ -78,9 +92,15 @@ export function PoolProvider({ children }: { children: ReactNode }) {
       (snap) => setScores(snap.exists() ? (snap.data() as Scores) : null),
       onErr,
     );
+    const offProfiles = onSnapshot(
+      collection(db, PROFILES),
+      (snap) => setProfiles(snap.docs.map((d) => d.data() as Profile)),
+      onErr,
+    );
     return () => {
       offState();
       offScores();
+      offProfiles();
     };
   }, [readerUid]);
 
@@ -91,7 +111,14 @@ export function PoolProvider({ children }: { children: ReactNode }) {
     return new Pool(S);
   }, [raw, scores]);
 
-  return <PoolContext.Provider value={{ pool, loaded, status, error }}>{children}</PoolContext.Provider>;
+  const profileForTeam = useMemo(() => {
+    const byEmail = new Map((profiles || []).map((p) => [p.email.toLowerCase(), p]));
+    return (team: string) => byEmail.get((pool.S.users[team]?.email || '').trim().toLowerCase());
+  }, [profiles, pool]);
+
+  return (
+    <PoolContext.Provider value={{ pool, loaded, status, error, profiles, profileForTeam }}>{children}</PoolContext.Provider>
+  );
 }
 
 export function usePool() {

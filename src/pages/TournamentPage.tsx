@@ -196,7 +196,7 @@ export default function TournamentPage() {
                 return [
                   divider && (
                     <tr key={p.name + '-div'}>
-                      <td colSpan={12} className="bg-red/10 py-1 text-center font-mono text-[0.65rem] tracking-[3px] text-red-l">{divider}</td>
+                      <td colSpan={12} className="bg-red/10 py-1 text-center font-mono text-[0.65rem] text-red-l">{divider}</td>
                     </tr>
                   ),
                   <tr

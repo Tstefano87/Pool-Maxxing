@@ -33,7 +33,7 @@ export function defaultState(): PoolState {
     },
     bonuses: { 1: { type: 'none', val: 0 }, 2: { type: 'none', val: 0 }, 3: { type: 'none', val: 0 } },
     payouts: { showColumn: true, pot: 600, p1: 300, p2: 180, p3: 120 },
-    tournInfo: { year: '', tournament: '', pool: 'Golf Pool', par: '72', course: '' },
+    tournInfo: { year: '', tournament: '', pool: 'Pool Maxxing', par: '72', course: '' },
     history: [],
     liveScores: {},
     lastScoreSync: null,

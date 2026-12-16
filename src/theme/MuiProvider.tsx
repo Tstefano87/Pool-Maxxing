@@ -7,34 +7,34 @@ import { useTheme } from '../hooks/useTheme';
 const palettes = {
   dark: {
     mode: 'dark' as const,
-    primary: { main: '#2fa05a', dark: '#1d6b3e', contrastText: '#ffffff' },
-    secondary: { main: '#c9a84c', contrastText: '#0d1a10' },
-    error: { main: '#e05555' },
-    success: { main: '#4ade80' },
-    background: { default: '#0d1a10', paper: '#111f15' },
-    text: { primary: '#f0ead8', secondary: '#8a9e90' },
-    divider: '#243d2a',
+    primary: { main: '#006747', light: '#107d57', dark: '#00553b', contrastText: '#ffffff' },
+    secondary: { main: '#2a9d6e', contrastText: '#ffffff' },
+    error: { main: '#ff6b7f' },
+    success: { main: '#2a9d6e' },
+    background: { default: '#262624', paper: '#30302e' },
+    text: { primary: '#f2f1ec', secondary: '#b4b2aa' },
+    divider: '#45453f',
   },
   light: {
     mode: 'light' as const,
-    primary: { main: '#1d6b3e', dark: '#14512d', contrastText: '#ffffff' },
-    secondary: { main: '#8a6418', contrastText: '#ffffff' },
-    error: { main: '#b83030' },
-    success: { main: '#15803d' },
-    background: { default: '#f5f0e8', paper: '#faf7f2' },
-    text: { primary: '#1a2a1e', secondary: '#4a5a50' },
-    divider: '#d6ccb8',
+    primary: { main: '#006747', dark: '#004d35', contrastText: '#ffffff' },
+    secondary: { main: '#107d57', contrastText: '#ffffff' },
+    error: { main: '#ba0c2f' },
+    success: { main: '#006747' },
+    background: { default: '#f2f2f2', paper: '#ffffff' },
+    text: { primary: '#1a1a1a', secondary: '#53565a' },
+    divider: '#dcdcd7',
   },
 };
 
 function makeTheme(mode: 'dark' | 'light') {
   return createTheme({
     palette: palettes[mode],
-    shape: { borderRadius: 8 },
+    shape: { borderRadius: 4 },
     typography: {
-      fontFamily: '"Crimson Pro", Georgia, serif',
-      fontSize: 15,
-      button: { textTransform: 'none', fontWeight: 600, fontSize: '1rem', letterSpacing: 0 },
+      fontFamily: '"Libre Franklin", Arial, Helvetica, sans-serif',
+      fontSize: 14,
+      button: { textTransform: 'none', fontWeight: 600, letterSpacing: 0 },
     },
     components: {
       MuiButton: {
@@ -46,6 +46,7 @@ function makeTheme(mode: 'dark' | 'light') {
         styleOverrides: {
           root: ({ theme }) => ({
             backgroundColor: theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.03)' : '#ffffff',
+            borderRadius: 4,
             '&.Mui-focused .MuiOutlinedInput-notchedOutline': { borderColor: theme.palette.secondary.main },
           }),
         },

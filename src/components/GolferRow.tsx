@@ -101,7 +101,7 @@ export function teamCards(pool: Pool, team: string) {
 export function NotCountingDivider() {
   return (
     <div className="my-2.5 flex items-center gap-2">
-      <span className="font-mono text-[0.56rem] uppercase tracking-[1.2px] whitespace-nowrap text-gray-l">Not counting</span>
+      <span className="font-mono text-[0.56rem] uppercase whitespace-nowrap text-gray-l">Not counting</span>
       <div className="h-px flex-1 bg-line" />
     </div>
   );

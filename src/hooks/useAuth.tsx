@@ -13,12 +13,15 @@ import {
   signInWithPopup,
   signInWithRedirect,
   signOut,
+  updateProfile as setAuthDisplayName,
   type User,
 } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import { authContinueUrl } from '../lib/hosts';
 import { usePool } from './usePool';
 import { teamForEmail } from '../domain/members';
+import { fullName, type Profile, type ProfileFields } from '../domain/profile';
+import { createProfile, isUsernameAvailable, updateProfileFields } from '../lib/profiles';
 
 // Firebase Authentication replaces the legacy "pick your name + access code" login.
 // An account maps to a pool player through the email saved on that player.
@@ -26,22 +29,26 @@ import { teamForEmail } from '../domain/members';
 // Gates, in order:
 //   signedOut  → no Firebase user
 //   unverified → email/password account whose email link hasn't been clicked yet
+//   needsProfile → no profile yet (Google sign-ins, and accounts made before profiles existed)
 //   noTeam     → signed in, but no player has this email
 //   ready      → session available
 //   error      → signed in and verified, but the pool data couldn't be read
 //
-// database.rules.json only lets verified, signed-in users read the pool, so the roster
-// can't be checked before an account exists: a new account learns whether it matches a
-// player only after verifying its email.
+// firestore.rules only lets verified, signed-in users read the pool, so the roster can't be
+// checked before an account exists: a new account learns whether it matches a player only
+// after verifying its email.
 
-export type AuthStatus = 'loading' | 'signedOut' | 'unverified' | 'noTeam' | 'ready' | 'error';
-export type Session = { uid: string; email: string; user: string; isAdmin: boolean };
+export type AuthStatus = 'loading' | 'signedOut' | 'unverified' | 'needsProfile' | 'noTeam' | 'ready' | 'error';
+export type Session = { uid: string; email: string; user: string; isAdmin: boolean; profile: Profile };
+export type SignUpFields = Omit<ProfileFields, 'photoUrl'> & { email: string; password: string };
 
 type FirebaseUserValue = {
   fbUser: User | null;
   authReady: boolean;
   signIn: (email: string, password: string, remember: boolean) => Promise<void>;
-  signUp: (email: string, password: string) => Promise<void>;
+  signUp: (f: SignUpFields) => Promise<void>;
+  completeProfile: (f: ProfileFields) => Promise<void>;
+  saveProfile: (f: Pick<ProfileFields, 'firstName' | 'lastName' | 'photoUrl'>) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   sendReset: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
@@ -73,10 +80,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await signInWithEmailAndPassword(auth, email.trim(), password);
   }, []);
 
-  const signUp = useCallback(async (email: string, password: string) => {
+  const signUp = useCallback(async (f: SignUpFields) => {
+    if (!(await isUsernameAvailable(f.username))) {
+      throw Object.assign(new Error('username-taken'), { code: 'app/username-taken' });
+    }
     await setPersistence(auth, browserLocalPersistence);
-    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    await sendEmailVerification(cred.user, authContinueUrl());
+    const cred = await createUserWithEmailAndPassword(auth, f.email.trim(), f.password);
+    const user = cred.user;
+    await setAuthDisplayName(user, { displayName: fullName(f) }).catch(() => {});
+    try {
+      await createProfile(user.uid, user.email || f.email.trim(), { ...f, photoUrl: null });
+    } catch (e) {
+      // Rare (the name was taken a moment ago): the account exists, so they'll pick a
+      // username on the "Finish your profile" step after verifying.
+      console.error('[auth] profile not created at sign-up', e);
+    }
+    await sendEmailVerification(user, authContinueUrl());
+  }, []);
+
+  const completeProfile = useCallback(async (f: ProfileFields) => {
+    const u = auth.currentUser;
+    if (!u?.email) throw new Error('Not signed in');
+    await createProfile(u.uid, u.email, f);
+  }, []);
+
+  const saveProfile = useCallback(async (f: Pick<ProfileFields, 'firstName' | 'lastName' | 'photoUrl'>) => {
+    const u = auth.currentUser;
+    if (!u) throw new Error('Not signed in');
+    await updateProfileFields(u.uid, f);
+    await setAuthDisplayName(u, { displayName: fullName(f) }).catch(() => {});
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
@@ -118,7 +150,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ fbUser, authReady, signIn, signUp, signInWithGoogle, sendReset, resendVerification, checkVerified, logout }}
+      value={{
+        fbUser,
+        authReady,
+        signIn,
+        signUp,
+        completeProfile,
+        saveProfile,
+        signInWithGoogle,
+        sendReset,
+        resendVerification,
+        checkVerified,
+        logout,
+      }}
     >
       {children}
     </AuthContext.Provider>
@@ -135,9 +179,10 @@ export function useFirebaseUser() {
 /** Sign-in state combined with the pool: which gate the user is at, and their session. */
 export function useAuth() {
   const ctx = useFirebaseUser();
-  const { pool, loaded, status: poolStatus, error } = usePool();
+  const { pool, loaded, status: poolStatus, error, profiles } = usePool();
   const { fbUser, authReady } = ctx;
   const team = fbUser && loaded ? teamForEmail(pool.S, fbUser.email) : null;
+  const profile = fbUser && profiles ? profiles.find((p) => p.uid === fbUser.uid) : undefined;
 
   const status: AuthStatus = !authReady
     ? 'loading'
@@ -147,18 +192,20 @@ export function useAuth() {
         ? 'unverified'
         : poolStatus === 'error'
           ? 'error'
-          : !loaded
+          : !loaded || !profiles
             ? 'loading'
-            : !team
-              ? 'noTeam'
-              : 'ready';
+            : !profile
+              ? 'needsProfile'
+              : !team
+                ? 'noTeam'
+                : 'ready';
 
   const session = useMemo<Session | null>(
     () =>
-      status === 'ready' && fbUser && team
-        ? { uid: fbUser.uid, email: fbUser.email || '', user: team, isAdmin: !!pool.S.users[team]?.isAdmin }
+      status === 'ready' && fbUser && team && profile
+        ? { uid: fbUser.uid, email: fbUser.email || '', user: team, isAdmin: !!pool.S.users[team]?.isAdmin, profile }
         : null,
-    [status, fbUser, team, pool],
+    [status, fbUser, team, pool, profile],
   );
 
   return { ...ctx, status, session, dataError: error };
@@ -193,6 +240,10 @@ export function authMessage(e: unknown): string {
       return 'This sign-in method isn’t turned on yet. Ask the admin to enable it in Firebase.';
     case 'auth/unauthorized-domain':
       return 'Sign-in isn’t allowed from this address yet. Ask the admin to add it in Firebase.';
+    case 'app/username-taken':
+      return 'That username is taken. Try another.';
+    case 'permission-denied':
+      return "You don't have permission to do that.";
     case 'auth/quota-exceeded':
       return "We've hit today's email limit. Try again tomorrow, or sign in with Google.";
     default:

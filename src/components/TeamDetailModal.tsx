@@ -6,7 +6,7 @@ import { usePool } from '../hooks/usePool';
 import { fmtScore, money } from '../domain/format';
 
 export function TeamDetailModal({ team, onClose }: { team: string; onClose: () => void }) {
-  const { pool } = usePool();
+  const { pool, profileForTeam } = usePool();
   const ranked = pool.rankedTeams();
   const rank = ranked.findIndex((r) => r.name === team) + 1;
   const total = pool.teamToPar(team);
@@ -17,7 +17,7 @@ export function TeamDetailModal({ team, onClose }: { team: string; onClose: () =
   return (
     <Modal onClose={onClose}>
       <div className="mb-3.5 flex items-center gap-2.5">
-        <Avatar name={team} photo={pool.S.userPhotos?.[team]} size={44} border={border} />
+        <Avatar name={team} photo={profileForTeam(team)?.photoUrl || pool.S.userPhotos?.[team]} size={44} border={border} />
         <div>
           <h2 className="font-display text-2xl leading-tight tracking-wide text-gold">{team}'s Team</h2>
           <div className="font-display text-sm tracking-wide">

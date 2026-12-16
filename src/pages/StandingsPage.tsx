@@ -95,7 +95,7 @@ export default function StandingsPage() {
 
   return (
     <section>
-      <PageHeader eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')} title={ti.pool || 'Golf Pool'} sub={rules} />
+      <PageHeader eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')} title={ti.pool || 'Pool Maxxing'} sub={rules} />
 
       {preTourn && (
         <div className="card mb-4 flex items-center justify-center gap-2 border-gold-d p-4 text-center font-display tracking-wider text-gold"><ScheduleRounded fontSize="small" /> Tournament hasn't started</div>
@@ -202,5 +202,6 @@ export default function StandingsPage() {
 }
 
 function AvatarFor({ pool, name, size, border }: { pool: Pool; name: string; size: number; border: string }) {
-  return <Avatar name={name} photo={pool.S.userPhotos?.[name]} size={size} border={border} />;
+  const { profileForTeam } = usePool();
+  return <Avatar name={name} photo={profileForTeam(name)?.photoUrl || pool.S.userPhotos?.[name]} size={size} border={border} />;
 }

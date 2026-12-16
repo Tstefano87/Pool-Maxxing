@@ -12,6 +12,8 @@ import HistoryPage from './pages/HistoryPage';
 import SettingsPage from './pages/SettingsPage';
 import HelpPage from './pages/HelpPage';
 import ComingSoonPage from './pages/ComingSoonPage';
+import ProfilePage from './pages/ProfilePage';
+import EditProfilePage from './pages/EditProfilePage';
 
 export default function App() {
   return (
@@ -27,6 +29,8 @@ export default function App() {
               <Route path="my-team" element={<MyTeamPage />} />
               <Route path="draft" element={<ComingSoonPage title="Draft Room" what="The live draft room" />} />
               <Route path="history/:id?" element={<HistoryPage />} />
+              <Route path="profile" element={<ProfilePage />} />
+              <Route path="profile/edit" element={<EditProfilePage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="help" element={<HelpPage />} />
               <Route path="admin/*" element={<RequireAdmin><ComingSoonPage title="Admin" what="The admin panel" /></RequireAdmin>} />

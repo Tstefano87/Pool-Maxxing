@@ -6,8 +6,12 @@ import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
 import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
 import MarkEmailUnreadRounded from '@mui/icons-material/MarkEmailUnreadRounded';
 import PersonSearchRounded from '@mui/icons-material/PersonSearchRounded';
+import BadgeRounded from '@mui/icons-material/BadgeRounded';
+import { Avatar } from '../components/Avatar';
 import RefreshRounded from '@mui/icons-material/RefreshRounded';
 import { AuthCard, Divider, FormError, FormNotice, GoogleButton, PasswordField } from '../components/AuthCard';
+import { UsernameField } from '../components/UsernameField';
+import { splitName, suggestUsername, validateProfile, type ProfileErrors } from '../domain/profile';
 import { isAuthHost } from '../lib/hosts';
 import { Loading } from '../components/guards';
 
@@ -18,6 +22,7 @@ export default function LoginPage() {
   if (status === 'loading') return <Loading />;
   if (status === 'ready') return <Navigate to="/my-team" replace />;
   if (status === 'unverified') return <VerifyEmail />;
+  if (status === 'needsProfile') return <FinishProfile />;
   if (status === 'noTeam') return <NoTeam />;
   if (status === 'error') return <DataError />;
   return <SignedOut />;
@@ -27,6 +32,10 @@ function SignedOut() {
   const { signIn, signUp, signInWithGoogle, sendReset } = useAuth();
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [username, setUsername] = useState('');
+  const [fieldErrs, setFieldErrs] = useState<ProfileErrors>({});
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [remember, setRemember] = useState(true);
@@ -38,6 +47,7 @@ function SignedOut() {
     setMode(m);
     setErr('');
     setNotice('');
+    setFieldErrs({});
     setPassword('');
     setConfirm('');
   };
@@ -63,9 +73,12 @@ function SignedOut() {
       });
     }
     if (mode === 'signup') {
+      const errs = validateProfile({ firstName, lastName, username, photoUrl: null });
+      setFieldErrs(errs);
+      if (Object.keys(errs).length) return setErr('Check the highlighted fields.');
       if (password.length < 8) return setErr('Use at least 8 characters for your password.');
       if (password !== confirm) return setErr("Passwords don't match.");
-      return run(() => signUp(email, password));
+      return run(() => signUp({ firstName, lastName, username, email, password }));
     }
     return run(() => signIn(email, password, remember));
   }
@@ -109,6 +122,32 @@ function SignedOut() {
       )}
 
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        {mode === 'signup' && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField
+                label="First name"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                autoComplete="given-name"
+                required
+                autoFocus
+                error={!!fieldErrs.firstName}
+                helperText={fieldErrs.firstName}
+              />
+              <TextField
+                label="Last name"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                autoComplete="family-name"
+                required
+                error={!!fieldErrs.lastName}
+                helperText={fieldErrs.lastName}
+              />
+            </div>
+            <UsernameField value={username} onChange={setUsername} error={fieldErrs.username} />
+          </>
+        )}
         <TextField
           label="Email"
           type="email"
@@ -116,7 +155,7 @@ function SignedOut() {
           onChange={(e) => setEmail(e.target.value)}
           autoComplete="email"
           required
-          autoFocus
+          autoFocus={mode !== 'signup'}
           slotProps={{ htmlInput: { inputMode: 'email' } }}
         />
         {mode !== 'forgot' && (
@@ -275,6 +314,64 @@ function DataError() {
         </Button>
         <Button variant="outlined" color="inherit" onClick={logout} sx={{ borderColor: 'divider' }}>Sign out</Button>
       </div>
+    </AuthCard>
+  );
+}
+
+/** Accounts without a profile: Google sign-ins (prefilled from Google) and older accounts. */
+function FinishProfile() {
+  const { fbUser, completeProfile, logout } = useAuth();
+  const google = fbUser?.providerData.find((p) => p.providerId === 'google.com');
+  const fromGoogle = splitName(google?.displayName || fbUser?.displayName);
+  const [firstName, setFirstName] = useState(fromGoogle.firstName);
+  const [lastName, setLastName] = useState(fromGoogle.lastName);
+  const [username, setUsername] = useState(() => suggestUsername(fbUser?.email));
+  const photoUrl = google?.photoURL || fbUser?.photoURL || null;
+  const [errs, setErrs] = useState<ProfileErrors>({});
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const f = { firstName, lastName, username, photoUrl };
+    const v = validateProfile(f);
+    setErrs(v);
+    if (Object.keys(v).length) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await completeProfile(f);
+    } catch (e) {
+      setErr(authMessage(e));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthCard
+      icon={<BadgeRounded />}
+      title="Finish your profile"
+      intro={google ? "We filled in what Google shared. Pick a username and you're in." : 'Tell the pool who you are. Your username is permanent.'}
+      footer={<Link component="button" type="button" color="secondary" onClick={logout}>Use a different account</Link>}
+    >
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        {photoUrl && (
+          <div className="flex items-center gap-3">
+            <Avatar name={firstName || '?'} photo={photoUrl} size={48} border="var(--gold)" />
+            <span className="text-gray-l">Your Google photo will be your profile picture. You can change it later.</span>
+          </div>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField label="First name" value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" required error={!!errs.firstName} helperText={errs.firstName} />
+          <TextField label="Last name" value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" required error={!!errs.lastName} helperText={errs.lastName} />
+        </div>
+        <UsernameField value={username} onChange={setUsername} error={errs.username} />
+        <TextField label="Email" value={fbUser?.email || ''} disabled helperText="From your sign-in" />
+        <Button type="submit" variant="contained" size="large" disabled={busy} sx={{ py: 1.2 }}>
+          {busy ? 'Saving…' : 'Save and continue'}
+        </Button>
+      </form>
+      <FormError>{err}</FormError>
     </AuthCard>
   );
 }

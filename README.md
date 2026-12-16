@@ -1,4 +1,4 @@
-# GolfPool Pro
+# Pool Maxxing
 
 The fantasy golf pool, rebuilt as a React app on the **`pool-maxxing`** Firebase project (Hosting + Authentication + Cloud Firestore, all on the free Spark plan).
 

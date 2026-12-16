@@ -14,11 +14,13 @@ import LightModeRounded from '@mui/icons-material/LightModeRounded';
 import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import MenuRounded from '@mui/icons-material/MenuRounded';
 import SettingsRounded from '@mui/icons-material/SettingsRounded';
+import PersonRounded from '@mui/icons-material/PersonRounded';
 import SportsGolfRounded from '@mui/icons-material/SportsGolfRounded';
 import { useAuth } from '../hooks/useAuth';
 import { usePool } from '../hooks/usePool';
 import { useTheme } from '../hooks/useTheme';
 import { fmtScore, money } from '../domain/format';
+import { fullName } from '../domain/profile';
 import { Avatar } from './Avatar';
 
 type NavItem = { to: string; label: string; icon: ReactElement; end?: boolean; admin?: boolean; tab?: boolean };
@@ -29,6 +31,7 @@ const NAV: NavItem[] = [
   { to: '/my-team', label: 'My Team', icon: <SportsGolfRounded />, tab: true },
   { to: '/draft', label: 'Draft', icon: <ChecklistRounded />, tab: true },
   { to: '/history', label: 'History', icon: <HistoryRounded /> },
+  { to: '/profile', label: 'Profile', icon: <PersonRounded />, tab: true },
   { to: '/settings', label: 'Settings', icon: <SettingsRounded /> },
   { to: '/help', label: 'Help', icon: <HelpOutlineRounded /> },
   { to: '/admin', label: 'Admin', icon: <AdminPanelSettingsRounded />, admin: true },
@@ -38,12 +41,9 @@ const ordinal = (n: number) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n %
 
 function Wordmark({ className = '' }: { className?: string }) {
   return (
-    <span className={'flex items-center gap-2.5 font-display leading-none tracking-[3px] ' + className}>
-      <img src="/logo-mark.png" alt="" className="h-8 w-8 rounded-md" />
-      <span>
-        <span className="text-gold">GOLF</span>
-        <span className="text-white">POOL</span>
-      </span>
+    <span className={'flex items-center gap-2.5 whitespace-nowrap font-display leading-none text-white ' + className}>
+      <img src="/logo-on-dark.png" alt="" className="h-[1.9em] w-auto" />
+      <span>Pool Maxxing</span>
     </span>
   );
 }
@@ -58,14 +58,14 @@ function SideNav({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => v
           end={item.end}
           onClick={onNavigate}
           className={({ isActive }) =>
-            'relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-[1.05rem] font-semibold transition-colors ' +
+            'relative flex items-center gap-3 rounded-md px-3 py-2.5 text-[0.95rem] font-semibold transition-colors ' +
             (isActive ? 'bg-white/12 text-white' : 'text-white/70 hover:bg-white/6 hover:text-white')
           }
         >
           {({ isActive }) => (
             <>
-              {isActive && <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-gold" />}
-              <span className={'flex ' + (isActive ? 'text-gold' : '')}>{item.icon}</span>
+              {isActive && <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-yellow" />}
+              <span className={'flex ' + (isActive ? 'text-yellow' : '')}>{item.icon}</span>
               {item.label}
             </>
           )}
@@ -88,13 +88,13 @@ function YouCard() {
 
   return (
     <Link
-      to="/my-team"
+      to="/profile"
       className="-m-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 transition-colors hover:bg-white/10"
-      title="Your team"
+      title="Your profile"
     >
-      <Avatar name={session.user} photo={pool.S.userPhotos?.[session.user]} size={40} border="var(--gold)" />
+      <Avatar name={fullName(session.profile) || session.user} photo={session.profile.photoUrl} size={40} border="var(--yellow)" />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-semibold text-white">{session.user}</span>
+        <span className="block truncate font-semibold text-white">{fullName(session.profile) || session.user}</span>
         <span className="block truncate text-sm text-white/60">
           {live ? `${ordinal(i + 1)} of ${ranked.length}` : 'Waiting for the draft'}
         </span>
@@ -150,8 +150,8 @@ export function AppShell() {
   return (
     <div className="min-h-dvh lg:grid lg:grid-cols-[260px_1fr]">
       {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh flex-col bg-green-d text-white lg:flex">
-        <Link to="/" className="px-6 pb-8 pt-7 text-[1.75rem]" aria-label="Golf Pool home">
+      <aside className="sticky top-0 hidden h-dvh flex-col bg-sidebar text-white lg:flex">
+        <Link to="/" className="px-5 pb-8 pt-7 text-[1.5rem]" aria-label="Pool Maxxing home">
           <Wordmark />
         </Link>
         <SideNav items={items} />
@@ -170,12 +170,12 @@ export function AppShell() {
       </aside>
 
       {/* Mobile top bar */}
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between bg-green-d px-2 text-white lg:hidden">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between bg-sidebar px-2 text-white lg:hidden">
         <span className="flex items-center">
           <IconButton aria-label="Open menu" onClick={() => setMenuOpen(true)} sx={{ color: 'inherit' }}>
             <MenuRounded />
           </IconButton>
-          <Link to="/" className="text-2xl" aria-label="Golf Pool home">
+          <Link to="/" className="text-xl" aria-label="Pool Maxxing home">
             <Wordmark />
           </Link>
         </span>
@@ -188,9 +188,9 @@ export function AppShell() {
       <Drawer
         open={menuOpen}
         onClose={() => setMenuOpen(false)}
-        slotProps={{ paper: { sx: { width: 280, bgcolor: 'var(--green-d)', color: '#fff', backgroundImage: 'none' } } }}
+        slotProps={{ paper: { sx: { width: 280, bgcolor: 'var(--sidebar)', color: '#fff', backgroundImage: 'none' } } }}
       >
-        <div className="px-6 pb-6 pt-6 text-[1.75rem]">
+        <div className="px-5 pb-6 pt-6 text-[1.5rem]">
           <Wordmark />
         </div>
         <SideNav items={items} onNavigate={() => setMenuOpen(false)} />
@@ -211,7 +211,7 @@ export function AppShell() {
       {/* Mobile tab bar */}
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-line bg-bg2 pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-line bg-bg2 pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {items
           .filter((n) => n.tab)
@@ -236,7 +236,7 @@ export function AppShell() {
 export function PageHeader({ eyebrow, title, sub }: { eyebrow?: string; title: string; sub?: string }) {
   return (
     <header className="mb-6">
-      {eyebrow && <p className="font-display text-base tracking-[2px] text-gold-d">{eyebrow}</p>}
+      {eyebrow && <p className="font-display text-base text-gold-d">{eyebrow}</p>}
       <h1 className="font-display text-5xl leading-none tracking-wider text-cream">{title}</h1>
       {sub && <p className="mt-2 text-gray-l">{sub}</p>}
     </header>

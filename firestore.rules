@@ -1,11 +1,16 @@
 rules_version = '2';
 
-// Pool data lives in two documents: golfpool/state (settings, players, teams, draft)
-// and golfpool/scores (live scores). Admins are listed in admins/{lowercase email}.
+// golfpool/state, golfpool/scores   the pool (read: verified users; write: admins)
+// admins/{lowercase email}          who counts as an admin
+// profiles/{uid}                    each account's name, username and picture link
+// usernames/{username}              { uid }: makes usernames unique
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
     function verified() {
-      return request.auth != null && request.auth.token.email_verified == true;
+      return signedIn() && request.auth.token.email_verified == true;
     }
     function isAdmin() {
       return verified()
@@ -20,6 +25,49 @@ service cloud.firestore {
     // Admins can see and manage the admin list; nobody else can read it.
     match /admins/{email} {
       allow read, write: if isAdmin();
+    }
+
+    function validProfile(d, uid) {
+      return d.keys().hasOnly(['uid', 'firstName', 'lastName', 'username', 'email', 'photoUrl', 'createdAt', 'updatedAt'])
+        && d.uid == uid
+        && d.firstName is string && d.firstName.size() > 0 && d.firstName.size() <= 50
+        && d.lastName is string && d.lastName.size() <= 50
+        && d.username is string && d.username.matches('^[a-z0-9_]{3,20}$')
+        && d.email == request.auth.token.email
+        && (d.photoUrl == null
+            || (d.photoUrl is string && d.photoUrl.size() <= 2000 && d.photoUrl.matches('^https?://.+')))
+        && d.updatedAt == request.time;
+    }
+
+    match /profiles/{uid} {
+      // Pool members see each other's profiles; you can always see your own.
+      allow read: if verified() || (signedIn() && request.auth.uid == uid);
+
+      // Created once, together with its username claim (same batch).
+      allow create: if signedIn() && request.auth.uid == uid
+        && validProfile(request.resource.data, uid)
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid;
+
+      // Names and picture can change; username and createdAt can't.
+      allow update: if signedIn() && request.auth.uid == uid
+        && validProfile(request.resource.data, uid)
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /usernames/{name} {
+      // Anyone can check whether a username is taken (sign-up form), but not list them.
+      allow get: if true;
+
+      // Claimed only while creating your profile, so each account gets exactly one and a
+      // taken name can't be claimed (that would be an update, which is never allowed).
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && name.matches('^[a-z0-9_]{3,20}$')
+        && !exists(/databases/$(database)/documents/profiles/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username == name;
     }
 
     // Everything else is closed.
