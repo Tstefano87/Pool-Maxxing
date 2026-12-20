@@ -10,7 +10,7 @@ import {
   toScoring,
   validatePoolSetup,
 } from './poolSetup';
-import { upcomingEvents } from '../data/events2027';
+import { upcomingEvents } from './tournaments';
 
 const masters = { id: '2027-masters-tournament', name: 'Masters Tournament', start: '2027-04-08', where: 'GA', kind: 'major' as const };
 const now = new Date('2027-03-01T12:00:00Z');
@@ -76,7 +76,8 @@ describe('pool setup', () => {
   });
 
   it('lists only events that have not started', () => {
-    const list = upcomingEvents(new Date('2027-04-09T00:00:00Z'));
+    const heritage = { ...masters, id: '2027-rbc-heritage', name: 'RBC Heritage', start: '2027-04-15', kind: 'signature' as const };
+    const list = upcomingEvents([heritage, masters], new Date('2027-04-09T00:00:00Z'));
     expect(list.some((e) => e.name === 'Masters Tournament')).toBe(false);
     expect(list[0].start >= '2027-04-09').toBe(true);
     expect(eventStartsAt(masters).toISOString()).toBe('2027-04-08T05:00:00.000Z');

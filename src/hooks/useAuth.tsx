@@ -261,6 +261,8 @@ export function authMessage(e: unknown): string {
       return 'For your security, sign out and sign back in, then delete your account within a few minutes.';
     case 'app/still-hosting':
       return "You're still hosting pools. Delete or close them on the Pools page first.";
+    case 'app/no-final-scores':
+      return 'Couldn’t load the final scores from ESPN, so the pool wasn’t closed. Try again in a minute.';
     case 'app/username-taken':
       return 'That username is taken. Try another.';
     case 'app/host-limit':
@@ -271,6 +273,10 @@ export function authMessage(e: unknown): string {
       return "That code doesn't match a pool. Check it and try again.";
     case 'app/golfer-taken':
       return 'Someone just drafted that golfer. Pick another.';
+    case 'app/pick-moved':
+      return 'Someone picked first. It is the next team’s turn now.';
+    case 'app/wild-card':
+      return 'That golfer breaks the wild-card rule: each team drafts exactly one wild card, and a team without one must use its last pick on one.';
     case 'app/draft-over':
       return 'The draft is over.';
     case 'app/no-draft':

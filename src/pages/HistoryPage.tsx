@@ -7,6 +7,7 @@ import { PageHeader } from '../components/AppShell';
 import { usePool } from '../hooks/usePool';
 import { wcColor } from '../domain/colors';
 import type { HistoryEntry } from '../domain/types';
+import { PoolHistoryDashboard } from './PoolHistoryPage';
 
 const title = (h: HistoryEntry) => (h.tournInfo?.year ? h.tournInfo.year + ' ' : '') + (h.tournInfo?.tournament || h.name || 'Tournament');
 const valStr = (v: unknown) => (typeof v === 'number' ? (v > 1000 ? '$' + v.toLocaleString() : String(v)) : String(v ?? '—'));
@@ -25,8 +26,9 @@ export default function HistoryPage() {
 
   return (
     <section>
-      <PageHeader title="History" sub="Past tournaments and final standings" />
-      {!hist.length && <div className="card p-4 text-center text-sm text-gray-l">No saved tournaments yet.</div>}
+      <PageHeader title="History" sub="Your results across finished pools" />
+      <PoolHistoryDashboard />
+      {!!hist.length && <h2 className="mt-8 mb-3 font-display text-2xl tracking-wide text-gold">Classic pool archive</h2>}
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {hist.map((h, i) => (
           <Link key={i} to={`/history/${i}`} className="card block p-4 transition-colors hover:border-gold-d hover:bg-bg3">

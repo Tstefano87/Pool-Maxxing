@@ -10,6 +10,7 @@ import StandingsPage from './pages/StandingsPage';
 const TournamentPage = lazy(() => import('./pages/TournamentPage'));
 const MyTeamPage = lazy(() => import('./pages/MyTeamPage'));
 const HistoryPage = lazy(() => import('./pages/HistoryPage'));
+const PoolRecordPage = lazy(() => import('./pages/PoolHistoryPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const HelpPage = lazy(() => import('./pages/HelpPage'));
 const ComingSoonPage = lazy(() => import('./pages/ComingSoonPage'));
@@ -33,7 +34,8 @@ export default function App() {
               <Route path="tournament" element={<RequirePool><TournamentPage /></RequirePool>} />
               <Route path="my-team" element={<RequirePool><MyTeamPage /></RequirePool>} />
               <Route path="draft" element={<RequirePool><DraftPage /></RequirePool>} />
-              <Route path="history/:id?" element={<RequirePool><HistoryPage /></RequirePool>} />
+              <Route path="history/pool/:poolId" element={<PoolRecordPage />} />
+              <Route path="history/:id?" element={<HistoryPage />} />
               <Route path="pools" element={<PoolsPage />} />
               <Route path="pools/new" element={<CreatePoolPage />} />
               <Route path="profile" element={<ProfilePage />} />

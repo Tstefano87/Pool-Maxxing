@@ -11,6 +11,8 @@ rules_version = '2';
 // poolCodes/{code}                  { poolId }: finds a private pool from its access code
 // poolDrafts/{poolId}               a hosted pool's draft: order, field and picks
 // events/{eventId}                  a tournament's field and live scores, shared by its pools
+// tournaments/{id}                   the PGA TOUR schedule: name, dates, logo, ESPN event id
+// poolHistory/{poolId}               a finished pool's final standings, saved when its host closes it
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -120,7 +122,7 @@ service cloud.firestore {
     function validNewPool(d, poolId) {
       return d.keys().hasOnly(['name', 'hostUid', 'eventId', 'eventName', 'eventStart', 'eventStartsAt',
                                 'eventEndsAt', 'draftAt', 'joinClosesAt', 'draftType', 'draftOrder',
-                                'scoring', 'visibility', 'buyIn', 'accessCode', 'memberUids', 'status', 'createdAt'])
+                                'scoring', 'visibility', 'buyIn', 'wildCard', 'accessCode', 'memberUids', 'status', 'createdAt'])
         && d.name is string && d.name.size() > 0 && d.name.size() <= 60
         && d.hostUid == request.auth.uid
         && d.memberUids == [request.auth.uid]
@@ -133,6 +135,7 @@ service cloud.firestore {
         && d.draftOrder in ['random', 'host']
         && validScoring(d.scoring)
         && (!('buyIn' in d) || d.buyIn == null || (d.buyIn is number && d.buyIn > 0 && d.buyIn <= 10000))
+        && d.get('wildCard', 'none') in ['none', 'international', 'amateur', 'longshot', 'custom']
         && ((d.visibility == 'public'
               && d.accessCode == null
               && d.joinClosesAt == d.draftAt - duration.value(1, 'h'))
@@ -252,6 +255,37 @@ service cloud.firestore {
       return d.order[reversed ? n - 1 - pos : pos];
     }
 
+    // Wild cards are part of the field, one per team at least, with enough other golfers left
+    // for every team's other picks. None at all is fine.
+    function validWildCards(d) {
+      let wc = d.get('wildCards', []);
+      return wc is list
+        && d.get('wcTaken', {}) == {}
+        && (wc.size() == 0
+            || (d.field.hasAll(wc)
+                && wc.size() >= d.order.size()
+                && d.field.size() - wc.toSet().size() >= d.order.size() * (d.teamSize - 1)));
+    }
+    // Exactly one wild card per team: a second is refused, and a team without one must use its
+    // last pick on one. wcTaken records which teams have theirs.
+    function wildCardPickOk(before, after, who, golfer) {
+      let wc = before.get('wildCards', []);
+      let had = before.get('wcTaken', {});
+      let k = before.picks.size();
+      let round = int((k - k % before.order.size()) / before.order.size());
+      return wc.size() == 0
+        ? after.get('wcTaken', {}) == had
+        : golfer in wc
+          ? !(who in had)
+            && after.wcTaken.diff(had).affectedKeys().hasOnly([who])
+            && after.wcTaken[who] == true
+          : after.get('wcTaken', {}) == had
+            && ((who in had) || before.teamSize - round > 1);
+    }
+    function prefsPath(poolId, uid) {
+      return /databases/$(database)/documents/poolDrafts/$(poolId)/prefs/$(uid);
+    }
+
     match /poolDrafts/{poolId} {
       allow read: if verified() && request.auth.uid in get(pool(poolId)).data.memberUids;
 
@@ -261,7 +295,7 @@ service cloud.firestore {
         && get(pool(poolId)).data.status == 'open'
         && getAfter(pool(poolId)).data.status == 'drafting'
         && request.resource.data.keys().hasOnly(['hostUid', 'order', 'draftType', 'teamSize', 'field',
-                                                  'picks', 'taken', 'status', 'startedAt'])
+                                                  'picks', 'taken', 'wildCards', 'wcTaken', 'status', 'startedAt'])
         && request.resource.data.hostUid == request.auth.uid
         && request.resource.data.order.size() == get(pool(poolId)).data.memberUids.size()
         && request.resource.data.order.toSet() == get(pool(poolId)).data.memberUids.toSet()
@@ -273,17 +307,22 @@ service cloud.firestore {
         && request.resource.data.field.size() >= request.resource.data.order.size() * request.resource.data.teamSize
         && request.resource.data.picks == []
         && request.resource.data.taken == []
+        && validWildCards(request.resource.data)
         && request.resource.data.status == 'live'
         && request.resource.data.startedAt == request.time;
 
-      // One pick at a time: by whoever is on the clock (or the host for them), a golfer in the
-      // field nobody has taken. The last pick ends the draft.
+      // One pick at a time: by whoever is on the clock, the host for them, or any member when
+      // they're on auto draft; a golfer in the field nobody has taken, within the wild-card
+      // limits. The last pick ends the draft.
       allow update: if verified()
         && resource.data.status == 'live'
-        && changed().hasOnly(['picks', 'taken', 'status'])
+        && changed().hasOnly(['picks', 'taken', 'wcTaken', 'status'])
         && resource.data.picks.size() < resource.data.order.size() * resource.data.teamSize
         && (request.auth.uid == slotUid(resource.data, resource.data.picks.size())
-            || request.auth.uid == resource.data.hostUid)
+            || request.auth.uid == resource.data.hostUid
+            || (request.auth.uid in resource.data.order
+                && exists(prefsPath(poolId, slotUid(resource.data, resource.data.picks.size())))
+                && get(prefsPath(poolId, slotUid(resource.data, resource.data.picks.size()))).data.auto == true))
         && request.resource.data.picks.size() == resource.data.picks.size() + 1
         && request.resource.data.picks == resource.data.picks.concat([{
              'uid': slotUid(resource.data, resource.data.picks.size()),
@@ -291,12 +330,57 @@ service cloud.firestore {
         && request.resource.data.picks[resource.data.picks.size()].golfer in resource.data.field
         && !(request.resource.data.picks[resource.data.picks.size()].golfer in resource.data.taken)
         && request.resource.data.taken == resource.data.taken.concat([request.resource.data.picks[resource.data.picks.size()].golfer])
+        && wildCardPickOk(resource.data, request.resource.data,
+             slotUid(resource.data, resource.data.picks.size()),
+             request.resource.data.picks[resource.data.picks.size()].golfer)
         && request.resource.data.status ==
              (resource.data.picks.size() + 1 == resource.data.order.size() * resource.data.teamSize ? 'done' : 'live');
     }
 
+    // Each member's draft queue and auto-draft switch, set before or during the draft. Members
+    // read each other's, because whoever has the draft room open makes auto picks.
+    match /poolDrafts/{poolId}/prefs/{uid} {
+      allow read: if verified() && request.auth.uid in get(pool(poolId)).data.memberUids;
+      allow write: if verified()
+        && request.auth.uid == uid
+        && request.auth.uid in get(pool(poolId)).data.memberUids
+        && request.resource.data.keys().hasOnly(['queue', 'auto'])
+        && request.resource.data.queue is list && request.resource.data.queue.size() <= 100
+        && request.resource.data.auto is bool;
+    }
+
+    // World golf rankings, copied weekly from OWGR by a GitHub Action (admin credentials).
+    match /rankings/{id} {
+      allow read: if verified();
+    }
+
     // Field and live scores per tournament, written by admins (and later the score sync).
     match /events/{eventId} {
+      allow read: if verified();
+      allow write: if isAdmin();
+    }
+
+    // Final standings, written once by the host in the same write that closes the pool;
+    // never changed after. Members of the pool can read them.
+    match /poolHistory/{poolId} {
+      allow read: if verified() && request.auth.uid in resource.data.memberUids;
+      allow create: if verified()
+        && exists(pool(poolId))
+        && get(pool(poolId)).data.hostUid == request.auth.uid
+        && get(pool(poolId)).data.status != 'done'
+        && getAfter(pool(poolId)).data.status == 'done'
+        && request.resource.data.keys().hasOnly(['poolId', 'name', 'eventId', 'eventName', 'eventStart', 'hostUid',
+             'memberUids', 'mode', 'buyIn', 'teams', 'closedAt'])
+        && request.resource.data.poolId == poolId
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.memberUids == get(pool(poolId)).data.memberUids
+        && request.resource.data.eventId == get(pool(poolId)).data.eventId
+        && request.resource.data.teams is list && request.resource.data.teams.size() <= 100
+        && request.resource.data.closedAt == request.time;
+    }
+
+    // The schedule the Create Pool page lists. Admins edit it (in the console).
+    match /tournaments/{id} {
       allow read: if verified();
       allow write: if isAdmin();
     }

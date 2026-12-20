@@ -16,7 +16,9 @@ import { ChoiceCards } from '../components/ChoiceCards';
 import { EventLogo } from '../components/EventLogo';
 import { authMessage, useAuth } from '../hooks/useAuth';
 import { usePool } from '../hooks/usePool';
-import { eventById, KIND_LABEL, upcomingEvents } from '../data/events2027';
+import { KIND_LABEL, upcomingEvents } from '../domain/tournaments';
+import { useTournaments } from '../hooks/useTournaments';
+import { WILD_CARDS, type WildCard } from '../domain/draftRoom';
 import {
   defaultSetup,
   DRAFT_TYPES,
@@ -57,7 +59,9 @@ export default function CreatePoolPage() {
   const { fbUser } = useAuth();
   const navigate = useNavigate();
   const { select } = usePool();
-  const events = useMemo(() => upcomingEvents(), []);
+  const all = useTournaments();
+  const events = useMemo(() => upcomingEvents(all ?? []), [all]);
+  const eventById = (id: string) => all?.find((e) => e.id === id) ?? null;
   const [f, setF] = useState<PoolSetup>(() => defaultSetup());
   const [errs, setErrs] = useState<SetupErrors>({});
   const [err, setErr] = useState('');
@@ -233,6 +237,15 @@ export default function CreatePoolPage() {
             ]}
           />
         </div>
+        <TextField
+          select
+          label="Wild card"
+          value={f.wildCard}
+          onChange={(e) => set('wildCard', e.target.value as WildCard)}
+          helperText={WILD_CARDS[f.wildCard].how}
+        >
+          {(Object.keys(WILD_CARDS) as WildCard[]).map((k) => <MenuItem key={k} value={k}>{WILD_CARDS[k].label}</MenuItem>)}
+        </TextField>
       </Section>
 
       <Section title="Scoring">

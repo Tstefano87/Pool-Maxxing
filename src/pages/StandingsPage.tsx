@@ -3,6 +3,7 @@ import OpenInNewRounded from '@mui/icons-material/OpenInNewRounded';
 import ScheduleRounded from '@mui/icons-material/ScheduleRounded';
 import StarRounded from '@mui/icons-material/StarRounded';
 import { PageHeader } from '../components/AppShell';
+import { ScoreRefresh } from '../components/ScoreRefresh';
 import { EmptySlot, GolferChip } from '../components/GolferChip';
 import { TeamDetailModal } from '../components/TeamDetailModal';
 import { usePool } from '../hooks/usePool';
@@ -95,7 +96,7 @@ export default function StandingsPage() {
 
   return (
     <section>
-      <PageHeader eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')} title={ti.pool || 'Pool Maxxing'} sub={rules} />
+      <PageHeader eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')} title={ti.pool || 'Pool Maxxing'} sub={rules} action={<ScoreRefresh />} />
 
       {preTourn && (
         <div className="card mb-4 flex items-center justify-center gap-2 border-gold-d p-4 text-center font-display tracking-wider text-gold"><ScheduleRounded fontSize="small" /> Tournament hasn't started</div>

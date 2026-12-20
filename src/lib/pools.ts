@@ -10,6 +10,7 @@ import {
   runTransaction,
   query,
   serverTimestamp,
+  setDoc,
   Timestamp,
   updateDoc,
   where,
@@ -30,8 +31,10 @@ import {
   type Visibility,
 } from '../domain/poolSetup';
 import type { Scoring } from '../domain/types';
-import type { TourEvent } from '../data/events2027';
+import type { TourEvent } from '../domain/tournaments';
 import { onTheClock, type DraftDoc } from '../domain/hostedState';
+import type { PoolRecord } from '../domain/history';
+import { pickBlocker, withPick, type DraftPrefs, type WildCard } from '../domain/draftRoom';
 
 export const POOLS = 'pools';
 export const HOSTS = 'hosts';
@@ -57,6 +60,7 @@ export type HostedPool = {
   scoring: Scoring;
   visibility: Visibility;
   buyIn: number | null;
+  wildCard: WildCard;
   /** Only members can read a private pool, so only they see its code. */
   accessCode: string | null;
   memberUids: string[];
@@ -76,6 +80,7 @@ export function fromDoc(id: string, d: any): HostedPool {
     joinClosesAt: date(d.joinClosesAt),
     accessCode: d.accessCode ?? null,
     buyIn: d.buyIn ?? null,
+    wildCard: d.wildCard ?? 'none',
     memberUids: d.memberUids ?? [],
   };
 }
@@ -112,6 +117,7 @@ export async function createPool(setup: PoolSetup, event: TourEvent, uid: string
       scoring: toScoring(setup),
       visibility: setup.visibility,
       buyIn: setup.buyIn,
+      wildCard: setup.wildCard,
       accessCode,
       memberUids: [uid],
       status: 'open',
@@ -184,16 +190,18 @@ export async function deletePool(p: HostedPool, uid: string) {
   await batch.commit();
 }
 
-/** Host marks a finished pool done (after the event ends), freeing the hosting slot. */
-export async function closePool(p: HostedPool, uid: string) {
+/** Host marks a finished pool done (after the event ends), freeing the hosting slot and saving
+ *  its final standings to poolHistory/{id} in the same write. */
+export async function closePool(p: HostedPool, uid: string, record: PoolRecord) {
   const batch = writeBatch(db);
   batch.update(doc(db, POOLS, p.id), { status: 'done' });
+  batch.set(doc(db, 'poolHistory', p.id), { ...record, closedAt: serverTimestamp() });
   batch.update(doc(db, HOSTS, uid), { active: increment(-1), closedPool: p.id });
   await batch.commit();
 }
 
-/** Host starts the draft: locks the order and field and closes joining, in one write. */
-export async function startDraft(p: HostedPool, order: string[], field: string[]) {
+/** Host starts the draft: locks the order, field and wild cards and closes joining, in one write. */
+export async function startDraft(p: HostedPool, order: string[], field: string[], wildCards: string[] = []) {
   const draft: DraftDoc & { startedAt: unknown } = {
     hostUid: p.hostUid,
     order,
@@ -202,6 +210,8 @@ export async function startDraft(p: HostedPool, order: string[], field: string[]
     field,
     picks: [],
     taken: [],
+    wildCards,
+    wcTaken: {},
     status: 'live',
     startedAt: serverTimestamp(),
   };
@@ -211,8 +221,10 @@ export async function startDraft(p: HostedPool, order: string[], field: string[]
   await batch.commit();
 }
 
-/** Drafts a golfer for whoever is on the clock (you, or anyone if you're the host). */
-export async function makePick(poolId: string, golfer: string) {
+/** Drafts a golfer for whoever is on the clock (you; anyone if you're the host; or any member
+ *  for someone on auto draft). `pickNo` is the pick this is meant for, so a pick that lands
+ *  after someone else's (two auto drafters at once) fails instead of going to the next team. */
+export async function makePick(poolId: string, golfer: string, pickNo: number) {
   await runTransaction(db, async (tx) => {
     const ref = doc(db, POOL_DRAFTS, poolId);
     const snap = await tx.get(ref);
@@ -220,11 +232,16 @@ export async function makePick(poolId: string, golfer: string) {
     const d = snap.data() as DraftDoc;
     const slot = onTheClock(d);
     if (!slot) throw appError('app/draft-over', 'draft-over');
+    if (d.picks.length !== pickNo) throw appError('app/pick-moved', 'pick-moved');
     if (d.taken.includes(golfer)) throw appError('app/golfer-taken', 'golfer-taken');
-    tx.update(ref, {
-      picks: [...d.picks, { uid: slot.uid, golfer }],
-      taken: [...d.taken, golfer],
-      status: d.picks.length + 1 === slot.total ? 'done' : 'live',
-    });
+    if (pickBlocker(d, slot.uid, golfer)) throw appError('app/wild-card', 'wild-card');
+    tx.update(ref, { ...withPick(d, slot.uid, golfer), status: d.picks.length + 1 === slot.total ? 'done' : 'live' });
   });
+}
+
+export const prefsDoc = (poolId: string, uid: string) => doc(db, POOL_DRAFTS, poolId, 'prefs', uid);
+
+/** Your queue and auto-draft switch for a pool (readable by the pool's members, who make auto picks). */
+export async function savePrefs(poolId: string, uid: string, prefs: DraftPrefs) {
+  await setDoc(prefsDoc(poolId, uid), { queue: prefs.queue.slice(0, 100), auto: prefs.auto });
 }

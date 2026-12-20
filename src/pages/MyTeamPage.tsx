@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import { PageHeader } from '../components/AppShell';
+import { ScoreRefresh } from '../components/ScoreRefresh';
 import { GolferRow, NotCountingDivider, teamCards } from '../components/GolferRow';
 import { useAuth } from '../hooks/useAuth';
 import { usePool } from '../hooks/usePool';
@@ -28,7 +29,7 @@ export default function MyTeamPage() {
 
   return (
     <section>
-      <PageHeader eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')} title={`${me}'s Team`} />
+      <PageHeader eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')} title={`${me}'s Team`} action={<ScoreRefresh />} />
       <div className="mb-4 flex gap-2.5">
         <Stat label="Rank" value={`#${rank}`} color="var(--green-l)" />
         {pool.S.scoring.mode !== 'stroke' ? (

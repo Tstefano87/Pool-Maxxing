@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { GolfCourseRounded } from '@mui/icons-material';
-import { eventById } from '../data/events2027';
+import { useTournament } from '../hooks/useTournaments';
 
 /** Tournament logo on a white 3:2 tile (logos are drawn for light paper; many are wide), or a flag icon if none loads. */
 export function EventLogo({ eventId, size = 40 }: { eventId: string; size?: number }) {
-  const logo = eventById(eventId)?.logo;
+  const logo = useTournament(eventId)?.logo;
   const [failed, setFailed] = useState(false);
   return (
     <span

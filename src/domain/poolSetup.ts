@@ -3,8 +3,9 @@
 // Scoring itself lives in pool.ts; a pool's `scoring` map is the same Scoring shape.
 
 import type { Scoring, ScoringMode, Tiebreak } from './types';
-import type { TourEvent } from '../data/events2027';
+import type { TourEvent } from './tournaments';
 import type { Slot } from './draft';
+import type { WildCard } from './draftRoom';
 
 /** Most pools one person can host at once (open, drafting or in progress). */
 export const MAX_HOSTED_POOLS = 5;
@@ -82,6 +83,8 @@ export type PoolSetup = {
   visibility: Visibility;
   /** Optional entry fee per member, in dollars. The app only records it; money changes hands outside the app. */
   buyIn: number | null;
+  /** Each team must draft exactly one golfer of this kind. */
+  wildCard: WildCard;
 };
 
 /** Matches the cap in firestore.rules. */
@@ -104,6 +107,7 @@ export const defaultSetup = (eventId = ''): PoolSetup => ({
   tiebreakers: ['playoff'],
   visibility: 'private',
   buyIn: null,
+  wildCard: 'none',
 });
 
 export type SetupErrors = Partial<Record<keyof PoolSetup, string>>;

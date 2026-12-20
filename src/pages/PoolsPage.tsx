@@ -1,4 +1,6 @@
 import { EventLogo } from '../components/EventLogo';
+import { useTournaments } from '../hooks/useTournaments';
+import { finalRecord } from '../lib/history';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router';
 import {
@@ -66,6 +68,7 @@ const buyInText = (p: HostedPool) =>
 export default function PoolsPage() {
   const { fbUser } = useAuth();
   const { profiles, wantProfiles, select, currentId } = usePool();
+  const tournaments = useTournaments();
   const navigate = useNavigate();
   const openPool = (id: string, to = '/') => {
     select(id);
@@ -129,7 +132,12 @@ export default function PoolsPage() {
     setConfirm(null);
     if (action === 'delete') run(p.id, () => deletePool(p, uid), `Deleted ${p.name}.`);
     if (action === 'leave') run(p.id, () => leavePool(p.id, uid), `You left ${p.name}.`);
-    if (action === 'close') run(p.id, () => closePool(p, uid), `Closed ${p.name}. Its hosting slot is free again.`);
+    if (action === 'close')
+      run(
+        p.id,
+        async () => closePool(p, uid, await finalRecord(p, tournaments?.find((t) => t.id === p.eventId)?.espnId, profiles)),
+        `Closed ${p.name}. Its final standings are saved to History.`,
+      );
   }
 
   const atLimit = hosting >= MAX_HOSTED_POOLS;
@@ -293,7 +301,7 @@ export default function PoolsPage() {
         <DialogContent>
           {confirm?.action === 'delete' && 'The pool and its members list are removed for everyone. This can’t be undone.'}
           {confirm?.action === 'leave' && 'You can join again before joining closes.'}
-          {confirm?.action === 'close' && 'The tournament is over. Closing marks the pool finished and frees one of your hosting slots.'}
+          {confirm?.action === 'close' && 'The tournament is over. Closing saves the final standings to everyone’s History, marks the pool finished and frees one of your hosting slots.'}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button color="inherit" onClick={() => setConfirm(null)}>Cancel</Button>

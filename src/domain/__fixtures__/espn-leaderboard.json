@@ -1,0 +1,256 @@
+{
+ "events": [
+  {
+   "name": "Masters Tournament",
+   "courses": [
+    {
+     "name": "Augusta National Golf Club",
+     "shotsToPar": 72
+    }
+   ],
+   "competitions": [
+    {
+     "competitors": [
+      {
+       "sortOrder": 61,
+       "earnings": 0.0,
+       "status": {
+        "displayValue": "CUT",
+        "period": 2,
+        "hole": 18,
+        "startHole": 1,
+        "behindCurrentRound": true,
+        "detail": "+2(CUT)",
+        "type": {
+         "id": "3",
+         "name": "STATUS_CUT",
+         "state": "post",
+         "completed": false,
+         "description": "Missed Cut",
+         "detail": "Missed Cut",
+         "shortDetail": "CUT"
+        },
+        "position": {
+         "id": "60",
+         "displayName": "-",
+         "isTie": true
+        }
+       },
+       "score": {
+        "value": 150.0,
+        "displayValue": "+6"
+       },
+       "linescores": [
+        {
+         "value": 76.0,
+         "displayValue": "+4",
+         "period": 1,
+         "teeTime": "2026-04-09T14:07Z"
+        },
+        {
+         "value": 74.0,
+         "displayValue": "+2",
+         "period": 2,
+         "teeTime": "2026-04-10T17:20Z"
+        },
+        {
+         "value": 0.0,
+         "displayValue": "-",
+         "period": 3
+        }
+       ],
+       "statistics": [
+        {
+         "name": "scoreToPar",
+         "value": 6.0,
+         "displayValue": "+6"
+        },
+        {
+         "name": "officialAmount",
+         "displayValue": "--"
+        },
+        {
+         "name": "cupPoints",
+         "value": 0.0,
+         "displayValue": "0"
+        }
+       ],
+       "athlete": {
+        "displayName": "Bryson DeChambeau",
+        "headshot": {
+         "href": "https://a.espncdn.com/i/headshots/golf/players/full/10046.png"
+        },
+        "flag": {
+         "href": "https://a.espncdn.com/i/teamlogos/countries/500/usa.png",
+         "alt": "USA"
+        }
+       }
+      },
+      {
+       "sortOrder": 1,
+       "earnings": 4500000.0,
+       "status": {
+        "displayValue": "F",
+        "period": 4,
+        "teeTime": "2026-04-12T18:25Z",
+        "hole": 18,
+        "startHole": 1,
+        "thru": 18,
+        "displayThru": "18",
+        "playoff": false,
+        "behindCurrentRound": false,
+        "detail": "-1(F)",
+        "type": {
+         "id": "2",
+         "name": "STATUS_FINISH",
+         "state": "post",
+         "completed": true,
+         "description": "Finish",
+         "detail": "Finish",
+         "shortDetail": "F"
+        },
+        "position": {
+         "id": "1",
+         "displayName": "1",
+         "isTie": false
+        }
+       },
+       "score": {
+        "value": 276.0,
+        "displayValue": "-12"
+       },
+       "linescores": [
+        {
+         "value": 67.0,
+         "displayValue": "-5",
+         "period": 1,
+         "teeTime": "2026-04-09T14:31Z"
+        },
+        {
+         "value": 65.0,
+         "displayValue": "-7",
+         "period": 2,
+         "teeTime": "2026-04-10T17:44Z"
+        },
+        {
+         "value": 73.0,
+         "displayValue": "+1",
+         "period": 3,
+         "teeTime": "2026-04-11T18:50Z"
+        },
+        {
+         "value": 71.0,
+         "displayValue": "-1",
+         "period": 4,
+         "teeTime": "2026-04-12T18:25Z"
+        }
+       ],
+       "statistics": [
+        {
+         "name": "scoreToPar",
+         "value": -12.0,
+         "displayValue": "-12"
+        },
+        {
+         "name": "officialAmount",
+         "displayValue": "$4,500,000"
+        },
+        {
+         "name": "cupPoints",
+         "value": 750.0,
+         "displayValue": "750"
+        }
+       ],
+       "athlete": {
+        "displayName": "Rory McIlroy",
+        "headshot": {
+         "href": "https://a.espncdn.com/i/headshots/golf/players/full/3470.png"
+        },
+        "flag": {
+         "href": "https://a.espncdn.com/i/teamlogos/countries/500/nir.png",
+         "alt": "Northern Ireland"
+        }
+       }
+      },
+      {
+       "sortOrder": 5,
+       "earnings": 0,
+       "status": {
+        "displayValue": "-1",
+        "thru": 11,
+        "type": {
+         "name": "STATUS_IN_PROGRESS"
+        },
+        "position": {
+         "displayName": "T4"
+        }
+       },
+       "score": {
+        "displayValue": "-7"
+       },
+       "linescores": [
+        {
+         "value": 70,
+         "displayValue": "-2"
+        },
+        {
+         "value": 68,
+         "displayValue": "-4"
+        },
+        {
+         "value": 35,
+         "displayValue": "-1"
+        }
+       ],
+       "statistics": [
+        {
+         "name": "scoreToPar",
+         "value": -7
+        }
+       ],
+       "athlete": {
+        "displayName": "Ludvig Åberg"
+       }
+      },
+      {
+       "sortOrder": 90,
+       "status": {
+        "thru": "2026-04-11T18:05Z",
+        "type": {
+         "name": "STATUS_SCHEDULED"
+        },
+        "position": {
+         "displayName": "T20"
+        }
+       },
+       "score": {
+        "displayValue": "-2"
+       },
+       "linescores": [
+        {
+         "value": 71
+        },
+        {
+         "value": 71
+        },
+        {
+         "value": 0,
+         "displayValue": "-"
+        }
+       ],
+       "statistics": [
+        {
+         "name": "scoreToPar",
+         "value": -2
+        }
+       ],
+       "athlete": {
+        "displayName": "Scottie Scheffler"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -6,6 +6,7 @@ import { defaultState, mergeState } from './state';
 import { fullName, type Profile } from './profile';
 import { draftSlots, type DraftType } from './poolSetup';
 import type { Live, PoolState, Scoring } from './types';
+import { WILD_CARDS, type WildCard } from './draftRoom';
 
 export type DraftPick = { uid: string; golfer: string };
 export type DraftDoc = {
@@ -19,6 +20,10 @@ export type DraftDoc = {
   picks: DraftPick[];
   /** Golfers already drafted (lets the rules refuse a golfer twice). */
   taken: string[];
+  /** Golfers that count as wild cards (each team drafts exactly one); empty when the pool has none. */
+  wildCards?: string[];
+  /** Teams that already drafted their wild card. */
+  wcTaken?: Record<string, boolean>;
   status: 'live' | 'done';
 };
 export type EventDoc = {
@@ -35,6 +40,7 @@ export type HostedPoolLike = {
   eventStart: string;
   memberUids: string[];
   scoring: Scoring;
+  wildCard?: WildCard;
 };
 
 /** A display name per member: full name, with @username added when two members share one. */
@@ -72,10 +78,13 @@ export function hostedState(
   // Members who joined but aren't in the draft (shouldn't happen once joining closes) still show.
   for (const [u, n] of Object.entries(memberNames(pool.memberUids, profiles))) if (!names[u]) names[u] = n;
   const users: PoolState['users'] = {};
+  const wc = new Set(draft?.wildCards ?? []);
   const teams: PoolState['teams'] = {};
   for (const [uid, name] of Object.entries(names)) {
     users[name] = { code: '', uid, inDraft: true };
-    teams[name] = { picks: (draft?.picks ?? []).filter((p) => p.uid === uid).map((p) => p.golfer), wc: {} };
+    const mine = (draft?.picks ?? []).filter((p) => p.uid === uid).map((p) => p.golfer);
+    // A wild card sits in the team's wild-card slot, so scoring counts it the way the classic pool does.
+    teams[name] = { picks: mine.filter((g) => !wc.has(g)), wc: { 0: mine.filter((g) => wc.has(g)) } };
   }
   const draftPicks: Record<string, string> = {};
   for (const p of draft?.picks ?? []) draftPicks[p.golfer] = names[p.uid];
@@ -90,6 +99,7 @@ export function hostedState(
     draftStarted: !!draft,
     draftLocked: draft?.status === 'done',
     draftablePlayers: draft?.field ?? ev?.field ?? [],
+    wcCategories: wc.size ? [{ label: WILD_CARDS[pool.wildCard ?? 'custom'].label, slots: 1, players: [...wc] }] : [],
     scoring: { ...def.scoring, ...pool.scoring },
     payouts: { ...def.payouts, showColumn: false },
     tournInfo: {

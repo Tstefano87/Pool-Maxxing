@@ -12,6 +12,9 @@ import { hostedState, type DraftDoc, type EventDoc } from '../domain/hostedState
 import { EMAIL_UIDS, PROFILES } from '../lib/profiles';
 import { EVENTS, fromDoc, POOL_DRAFTS, POOLS, type HostedPool } from '../lib/pools';
 import { useFirebaseUser } from './useAuth';
+import { useTournament } from './useTournaments';
+import { leaderboardUrl, parseLeaderboard, type Leaderboard, type PlayerInfo } from '../domain/espn';
+import type { DraftPrefs } from '../domain/draftRoom';
 
 type Status = 'idle' | 'connecting' | 'live' | 'offline' | 'error';
 /** The original single pool (golfpool/state) is "classic"; the rest are hosted pools. */
@@ -38,12 +41,26 @@ type PoolValue = {
   /** The selected hosted pool, its draft and its event's shared data (null for classic). */
   hosted: HostedPool | null;
   draft: DraftDoc | null;
+  /** Members' draft queues and auto-draft switches, by uid. */
+  prefs: Record<string, DraftPrefs>;
   eventDoc: EventDoc | null;
+  /** Live scores from ESPN for a hosted pool, fetched on open and on refresh (never saved). */
+  scores: ScoreSync;
   /** Your hosted pools, live. */
   myPools: HostedPool[];
   /** Your team in the classic pool, and whether that team is an admin there. */
   classicTeam: string | null;
   classicAdmin: boolean;
+};
+export type ScoreSync = {
+  /** False for the classic pool, or a tournament without an ESPN id. */
+  available: boolean;
+  refresh: () => void;
+  busy: boolean;
+  /** When the last fetch was tried. */
+  triedAt: Date | null;
+  error: string | null;
+  players: Record<string, PlayerInfo>;
 };
 type Scores = { liveScores?: Record<string, Live>; lastScoreSync?: any } | null;
 
@@ -231,6 +248,17 @@ export function PoolProvider({ children }: { children: ReactNode }) {
       (e) => console.error('[pool] draft', e),
     );
   }, [hostedId]);
+  // Every member's queue and auto-draft switch: whoever has the draft room open makes auto picks.
+  const [prefs, setPrefs] = useState<Record<string, DraftPrefs>>({});
+  useEffect(() => {
+    setPrefs({});
+    if (!hostedId) return;
+    return onSnapshot(
+      collection(db, POOL_DRAFTS, hostedId, 'prefs'),
+      (s) => setPrefs(Object.fromEntries(s.docs.map((d) => [d.id, d.data() as DraftPrefs]))),
+      (e) => console.error('[pool] prefs', e),
+    );
+  }, [hostedId]);
   useEffect(() => {
     setEventDoc(null);
     if (!eventId) return;
@@ -240,6 +268,46 @@ export function PoolProvider({ children }: { children: ReactNode }) {
       (e) => console.error('[pool] event', e),
     );
   }, [eventId]);
+
+  // ESPN, straight from the browser: each person sees scores as of their own last refresh.
+  const espnId = useTournament(eventId)?.espnId ?? null;
+  const [espn, setEspn] = useState<{ espnId: string; at: Date; lb: Leaderboard | null } | null>(null);
+  const [espnBusy, setEspnBusy] = useState(false);
+  const [espnError, setEspnError] = useState<string | null>(null);
+  const refresh = useCallback(async () => {
+    if (!espnId) return;
+    setEspnBusy(true);
+    try {
+      const r = await fetch(leaderboardUrl(espnId));
+      if (!r.ok) throw new Error('ESPN ' + r.status);
+      const lb = parseLeaderboard(await r.json());
+      setEspn({ espnId, at: new Date(), lb });
+      setEspnError(lb ? null : 'ESPN hasn’t posted the field yet');
+    } catch (e) {
+      console.error('[pool] espn', e);
+      setEspn((x) => (x?.espnId === espnId ? { ...x, at: new Date() } : { espnId, at: new Date(), lb: null }));
+      setEspnError('Couldn’t reach ESPN. Try again in a minute.');
+    } finally {
+      setEspnBusy(false);
+    }
+  }, [espnId]);
+  useEffect(() => {
+    setEspn(null);
+    setEspnError(null);
+    refresh();
+  }, [refresh]);
+  const lb = espn?.espnId === espnId ? espn.lb : null;
+  const liveEvent = useMemo<EventDoc | null>(
+    () =>
+      lb
+        ? { ...eventDoc, field: lb.field, liveScores: lb.liveScores, teeTimes: lb.teeTimes, par: lb.par, course: lb.course, lastScoreSync: espn!.at.toISOString() }
+        : eventDoc,
+    [lb, eventDoc, espn],
+  );
+  const scoreSync = useMemo<ScoreSync>(
+    () => ({ available: !!espnId, refresh, busy: espnBusy, triedAt: espn?.espnId === espnId ? espn.at : null, error: espnError, players: lb?.players ?? {} }),
+    [espnId, refresh, espnBusy, espn, espnError, lb],
+  );
 
   // Fetch each profile you need once: people in your pools, classic teammates, and any asked for.
   const neededUids = useMemo(() => {
@@ -270,9 +338,9 @@ export function PoolProvider({ children }: { children: ReactNode }) {
 
   const pool = useMemo(() => {
     if (currentId === CLASSIC) return new Pool(classic);
-    if (hosted) return new Pool(hostedState(hosted, draft, eventDoc, profiles));
+    if (hosted) return new Pool(hostedState(hosted, draft, liveEvent, profiles));
     return new Pool(mergeState(defaultState(), { tournInfo: { pool: '', tournament: '', year: '', par: '72', course: '' } }));
-  }, [currentId, classic, hosted, draft, eventDoc, profiles]);
+  }, [currentId, classic, hosted, draft, liveEvent, profiles]);
 
   const profileForTeam = useMemo(() => {
     const byUid = new Map((profiles || []).map((p) => [p.uid, p]));
@@ -314,7 +382,9 @@ export function PoolProvider({ children }: { children: ReactNode }) {
         select,
         hosted,
         draft,
-        eventDoc,
+        prefs,
+        eventDoc: liveEvent,
+        scores: scoreSync,
         myPools: sortedPools,
         classicTeam,
         classicAdmin,

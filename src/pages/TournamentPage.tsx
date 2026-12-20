@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import PersonRounded from '@mui/icons-material/PersonRounded';
 import ScheduleRounded from '@mui/icons-material/ScheduleRounded';
 import { PageHeader } from '../components/AppShell';
+import { ScoreRefresh } from '../components/ScoreRefresh';
+import { Headshot } from '../components/Headshot';
 import { useAuth } from '../hooks/useAuth';
 import { usePool } from '../hooks/usePool';
 import { espnNum, fmtScore, fmtThru, isPlayerWD, normName, posRank, sStr, SORT_LAST } from '../domain/format';
@@ -24,7 +26,8 @@ function pickersOf(pool: Pool) {
 }
 
 export default function TournamentPage() {
-  const { pool } = usePool();
+  const { pool, scores } = usePool();
+  const face = (n: string) => <Headshot info={scores.players[n] ?? scores.players[pool.resolveAlias(n)]} />;
   const { session } = useAuth();
   const me = session!.user ?? '';
   const S = pool.S;
@@ -127,6 +130,7 @@ export default function TournamentPage() {
         eyebrow={[ti.year, ti.tournament].filter(Boolean).join(' · ')}
         title={`${ti.tournament || 'Tournament'} Leaderboard`}
         sub={`Par ${ti.par || '72'}${ti.course ? ' · ' + ti.course : ''}${!started && hasTee ? ' · Tee times posted' : ''}`}
+        action={<ScoreRefresh />}
       />
       {!started && !hasTee && (
         <div className="card mb-4 flex items-center justify-center gap-2 p-4 text-center font-display text-gold"><ScheduleRounded fontSize="small" /> Tournament hasn't started. Showing the field by world ranking.</div>
@@ -174,7 +178,7 @@ export default function TournamentPage() {
                   return (
                     <tr key={r.name} style={{ borderLeft: mine ? '3px solid var(--green-l)' : drafted ? '3px solid var(--gold-d)' : undefined, opacity: drafted ? 1 : 0.65 }}>
                       <td><span className="badge bg-tint whitespace-nowrap text-gray-l">{lead}</span></td>
-                      <td className={'whitespace-nowrap ' + (mine ? 'text-green-l' : '')}>{r.name}{odds(r.name)}{wcBadges(r.name)}</td>
+                      <td className={'whitespace-nowrap ' + (mine ? 'text-green-l' : '')}>{face(r.name)}{r.name}{odds(r.name)}{wcBadges(r.name)}</td>
                       <td className="font-mono text-gray-l">--</td><td className="font-mono text-gray-l">--</td><td className="font-mono text-gray-l">--</td>
                       <td className="hidden md:table-cell">—</td><td className="hidden md:table-cell">—</td><td className="hidden md:table-cell">—</td><td className="hidden md:table-cell">—</td><td className="hidden md:table-cell">—</td>
                       {earn && <td>—</td>}
@@ -208,6 +212,7 @@ export default function TournamentPage() {
                   >
                     <td><span className={'badge ' + posCls}>{sStr(p.pos)}</span></td>
                     <td className="whitespace-nowrap">
+                      {face(p.name)}
                       {parseInt(String(p.thru)) > 0 && parseInt(String(p.thru)) < 18 && <span className="mr-1.5 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-up align-middle" />}
                       {p.name}{odds(p.name)}{wcBadges(p.name)}
                     </td>

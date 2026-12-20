@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react';
+import { useState, type ReactElement, type ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { Divider, Drawer, IconButton, ListItemIcon, ListItemText, Menu, MenuItem, Tooltip } from '@mui/material';
 import AddRounded from '@mui/icons-material/AddRounded';
@@ -304,12 +304,15 @@ export function AppShell() {
   );
 }
 
-export function PageHeader({ eyebrow, title, sub }: { eyebrow?: string; title: string; sub?: string }) {
+export function PageHeader({ eyebrow, title, sub, action }: { eyebrow?: string; title: string; sub?: string; action?: ReactNode }) {
   return (
-    <header className="mb-6">
-      {eyebrow && <p className="font-display text-base text-gold-d">{eyebrow}</p>}
-      <h1 className="font-display text-5xl leading-none tracking-wider text-cream">{title}</h1>
-      {sub && <p className="mt-2 text-gray-l">{sub}</p>}
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        {eyebrow && <p className="font-display text-base text-gold-d">{eyebrow}</p>}
+        <h1 className="font-display text-5xl leading-none tracking-wider text-cream">{title}</h1>
+        {sub && <p className="mt-2 text-gray-l">{sub}</p>}
+      </div>
+      {action}
     </header>
   );
 }

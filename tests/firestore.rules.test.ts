@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, writeBatch } from 'firebase/firestore';
+import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
 const HOUR = 3600_000;
@@ -87,6 +87,15 @@ describe('classic pool', () => {
   });
 });
 
+describe('tournaments', () => {
+  it('anyone verified lists them; only admins edit', async () => {
+    await seed((db) => setDoc(doc(db, 'admins/boss@x.test'), {}));
+    await assertSucceeds(getDocs(collection(user('ann'), 'tournaments')));
+    await assertFails(setDoc(doc(user('ann'), 'tournaments/t1'), { name: 'Fake Open' }));
+    await assertSucceeds(setDoc(doc(user('boss'), 'tournaments/t1'), { name: 'Masters Tournament', espnId: '401916383' }));
+  });
+});
+
 describe('pools', () => {
   const draftAt = () => new Date(Date.now() + 48 * HOUR);
   const publicPool = (uid: string, extra: object = {}) => {
@@ -112,6 +121,11 @@ describe('pools', () => {
     await assertFails(create('ann', 'p6', 6));
   });
 
+  it('accepts only known wild-card kinds', async () => {
+    await assertFails(create('ann', 'p1', 1, { wildCard: 'lefties' }));
+    await assertSucceeds(create('ann', 'p1', 1, { wildCard: 'international' }));
+  });
+
   it('rejects a buy-in over $10,000', async () => {
     await assertFails(create('ann', 'p1', 1, { buyIn: 10_001 }));
     await assertSucceeds(create('ann', 'p1', 1, { buyIn: 20 }));
@@ -123,6 +137,40 @@ describe('pools', () => {
     await assertFails(updateDoc(doc(user('cat'), 'pools/p1'), { memberUids: ['ann', 'bob', 'dan'] }));
     await seed((db) => updateDoc(doc(db, 'pools/p1'), { joinClosesAt: Timestamp.fromMillis(Date.now() - 1000) }));
     await assertFails(updateDoc(doc(user('cat'), 'pools/p1'), { memberUids: ['ann', 'bob', 'cat'] }));
+  });
+});
+
+describe('pool history', () => {
+  const record = (extra: object = {}) => ({
+    poolId: 'p1', name: 'Crew', eventId: 'e1', eventName: 'Masters', eventStart: '2027-04-08', hostUid: 'h',
+    memberUids: ['h', 'm'], mode: 'stroke', buyIn: null, teams: [], closedAt: serverTimestamp(), ...extra,
+  });
+  beforeEach(() =>
+    seed(async (db) => {
+      await setDoc(doc(db, 'pools/p1'), { hostUid: 'h', memberUids: ['h', 'm'], status: 'live', eventId: 'e1', eventEndsAt: Timestamp.fromMillis(Date.now() - HOUR) });
+      await setDoc(doc(db, 'hosts/h'), { active: 1 });
+    }),
+  );
+  const close = (uid: string, extra: object = {}) => {
+    const db = user(uid);
+    const b = writeBatch(db);
+    b.update(doc(db, 'pools/p1'), { status: 'done' });
+    b.update(doc(db, 'hosts/' + uid), { active: 0, closedPool: 'p1' });
+    b.set(doc(db, 'poolHistory/p1'), record(extra));
+    return b.commit();
+  };
+
+  it('is saved only by the host, while closing the pool', async () => {
+    await assertFails(setDoc(doc(user('h'), 'poolHistory/p1'), record()));
+    await assertFails(close('h', { memberUids: ['h'] }));
+    await assertSucceeds(close('h'));
+    await assertFails(updateDoc(doc(user('h'), 'poolHistory/p1'), { name: 'Edited' }));
+  });
+
+  it('only the pool’s members read it', async () => {
+    await close('h');
+    await assertSucceeds(getDocs(query(collection(user('m'), 'poolHistory'), where('memberUids', 'array-contains', 'm'))));
+    await assertFails(getDoc(doc(user('eve'), 'poolHistory/p1')));
   });
 });
 
@@ -144,5 +192,48 @@ describe('drafts', () => {
   it('the host can pick for whoever is up, but not a golfer outside the field', async () => {
     await assertFails(pick('ann', 'bob', 'Nobody'));
     await assertSucceeds(pick('ann', 'bob', 'G2'));
+  });
+});
+
+describe('draft queues, auto draft and wild cards', () => {
+  const live = (picks: { uid: string; golfer: string }[], wcTaken: object, status = 'live') => ({
+    picks, taken: picks.map((x) => x.golfer), wcTaken, status,
+  });
+  beforeEach(() =>
+    seed(async (db) => {
+      await setDoc(doc(db, 'pools/p2'), { hostUid: 'ann', memberUids: ['ann', 'bob', 'cy'], status: 'drafting', draftType: 'linear', scoring: { teamSize: 2 } });
+      await setDoc(doc(db, 'poolDrafts/p2'), {
+        hostUid: 'ann', order: ['bob', 'cy'], draftType: 'linear', teamSize: 2, field: ['G1', 'G2', 'G3', 'G4', 'G5', 'G6'],
+        picks: [], taken: [], wildCards: ['G5', 'G6'], wcTaken: {}, status: 'live',
+      });
+    }),
+  );
+  const ref = (uid: string) => doc(user(uid), 'poolDrafts/p2');
+
+  it('members pick for someone else only while that person is on auto draft', async () => {
+    await assertFails(updateDoc(ref('cy'), live([{ uid: 'bob', golfer: 'G1' }], {})));
+    await assertFails(setDoc(doc(user('cy'), 'poolDrafts/p2/prefs/bob'), { queue: [], auto: true }));
+    await assertFails(setDoc(doc(user('eve'), 'poolDrafts/p2/prefs/eve'), { queue: [], auto: true }));
+    await assertSucceeds(setDoc(doc(user('bob'), 'poolDrafts/p2/prefs/bob'), { queue: ['G1'], auto: true }));
+    await assertSucceeds(getDoc(doc(user('cy'), 'poolDrafts/p2/prefs/bob')));
+    await assertFails(getDoc(doc(user('eve'), 'poolDrafts/p2/prefs/bob')));
+    await assertSucceeds(updateDoc(ref('cy'), live([{ uid: 'bob', golfer: 'G1' }], {})));
+  });
+
+  it('holds every team to exactly one wild card', async () => {
+    await assertFails(updateDoc(ref('bob'), live([{ uid: 'bob', golfer: 'G5' }], {})));
+    await assertSucceeds(updateDoc(ref('bob'), live([{ uid: 'bob', golfer: 'G5' }], { bob: true })));
+    const r1 = [{ uid: 'bob', golfer: 'G5' }, { uid: 'cy', golfer: 'G1' }];
+    await assertSucceeds(updateDoc(ref('cy'), live(r1, { bob: true })));
+    await assertFails(updateDoc(ref('bob'), live([...r1, { uid: 'bob', golfer: 'G6' }], { bob: true })));
+    await assertSucceeds(updateDoc(ref('bob'), live([...r1, { uid: 'bob', golfer: 'G2' }], { bob: true })));
+    const r2 = [...r1, { uid: 'bob', golfer: 'G2' }];
+    await assertFails(updateDoc(ref('cy'), live([...r2, { uid: 'cy', golfer: 'G3' }], { bob: true }, 'done')));
+    await assertSucceeds(updateDoc(ref('cy'), live([...r2, { uid: 'cy', golfer: 'G6' }], { bob: true, cy: true }, 'done')));
+  });
+
+  it('rankings are read-only', async () => {
+    await assertSucceeds(getDoc(doc(user('bob'), 'rankings/owgr')));
+    await assertFails(setDoc(doc(user('bob'), 'rankings/owgr'), { names: 'Me' }));
   });
 });
