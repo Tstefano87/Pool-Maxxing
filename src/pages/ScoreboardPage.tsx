@@ -9,9 +9,10 @@ import { cardLine, FORMATS, leaderboard, matches, rank, toPar, type Card } from 
 
 // Full-screen leaderboard for a TV: no app frame or controls. Sizes are in vh so it fills any
 // screen. A field longer than one screen pages through on its own. Double-click for full screen.
-const ROWS = 12;
+const ROWS = 8;
 const MATCHES = 8;
-const PAGE_MS = 12_000;
+const STEP_MS = 5_000; // each set of holes shows this long; a page shows all its sets
+const HOLE_SET = 6; // holes on screen at once on an 18-hole course (9 holes show all at once)
 
 /** Keeps the screen awake where the browser allows it (TV browsers and laptops otherwise dim). */
 function useWakeLock() {
@@ -144,18 +145,26 @@ function screensFor(e: Ev, cards: Record<string, Card>, name: (u: string) => str
 
 export function ScoreboardView({ e, cards, name }: { e: Ev; cards: Record<string, Card>; name: (u: string) => string }) {
   const now = useClock();
-  const [page, setPage] = useState(0);
+  const [tick, setTick] = useState(0);
   const screens = screensFor(e, cards, name);
   const count = screens.length;
+  const holes = e.course.par.length;
+  const per = holes <= 9 ? holes : HOLE_SET;
+  const sets = Math.ceil(holes / per);
+  // One clock drives both: the hole sets flip every step, and the page turns after its last set.
+  const steps = count * sets;
   useEffect(() => {
-    if (count <= 1) return setPage(0);
-    const t = setInterval(() => setPage((p) => (p + 1) % count), PAGE_MS);
+    if (steps <= 1) return setTick(0);
+    const t = setInterval(() => setTick((x) => (x + 1) % steps), STEP_MS);
     return () => clearInterval(t);
-  }, [count]);
+  }, [steps]);
+  const step = Math.min(tick, steps - 1);
+  const page = Math.floor(step / sets);
+  const from = (step % sets) * per;
 
   const fullScreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
   const c = e.course;
-  const screen = screens[Math.min(page, count - 1)];
+  const screen = screens[page];
   const cup = e.format === 'ryder' && e.ryder?.matches.length ? ryderPoints(e.ryder, cards, c, e.handicaps) : null;
 
   return (
@@ -193,49 +202,56 @@ export function ScoreboardView({ e, cards, name }: { e: Ev; cards: Record<string
 
       <main className="min-h-0 flex-1 px-[2vw] pt-[1.5vh]">
         {screen.kind === 'empty' && <p className="pt-[20vh] text-center text-[4vh] text-gray-l">{screen.text}</p>}
-        {screen.kind === 'table' && <Table e={e} s={screen} />}
+        {screen.kind === 'table' && <Table e={e} s={screen} from={from} to={Math.min(holes, from + per)} />}
         {screen.kind === 'versus' && <VersusList items={screen.items} ryder={!!cup} />}
       </main>
 
       <footer className="flex h-[4vh] shrink-0 items-center justify-between px-[2vw] text-[1.8vh] text-gray-l">
         <span>Scores update live as golfers enter them</span>
-        {count > 1 && <span className="tabular-nums">Page {Math.min(page, count - 1) + 1} of {count}</span>}
+        <span className="tabular-nums">
+          {[screen.kind === 'table' && sets > 1 && `Holes ${from + 1}–${Math.min(holes, from + per)}`, count > 1 && `Page ${page + 1} of ${count}`].filter(Boolean).join('  ·  ')}
+        </span>
       </footer>
     </div>
   );
 }
 
-function Table({ e, s }: { e: Ev; s: Extract<Screen, { kind: 'table' }> }) {
+function Table({ e, s, from, to }: { e: Ev; s: Extract<Screen, { kind: 'table' }>; from: number; to: number }) {
   const c = e.course;
-  const n = c.par.length;
-  const cell = 'px-[0.3vw] text-center';
+  const shown = c.par.slice(from, to).map((p, k) => ({ i: from + k, par: p * s.parTimes }));
+  const turn = (i: number) => (c.par.length === 18 && i === 9 && i !== from ? ' border-l border-line' : '');
   const team = s.rows.some((r) => r.sub);
-  // Sizes are in em off one font size, scaled so the rows fill the ~78vh under the header: big with a few rows, a bit smaller on a full page.
+  // Sizes are in em off one font size, scaled so the rows fill the ~78vh under the header.
   const rowH = team ? 7.5 : 6.3;
-  const z = Math.min(1.6, 78 / (5 + s.rows.length * rowH));
+  const z = Math.min(2, 78 / (5 + s.rows.length * rowH));
+  // Hole cells are keyed by hole, so a new set remounts them and replays the flip, one row after another.
+  const flip = 'motion-safe:animate-[hole-flip_450ms_ease-out_both] ';
+  const delay = (row: number) => ({ animationDelay: row * 60 + 'ms' });
   return (
     <table className="w-full table-fixed tabular-nums [&_td]:py-0" style={{ fontSize: 2.6 * z + 'vh' }}>
       <colgroup>
         <col className="w-[5vw]" />
-        <col className="w-[20vw]" />
+        <col className="w-[24vw]" />
+        <col className="w-[8vw]" />
+        <col className="w-[6vw]" />
+        {shown.map(({ i }) => <col key={i} />)}
         <col className="w-[7vw]" />
-        <col className="w-[5vw]" />
-        {c.par.map((_, i) => <col key={i} />)}
-        <col className="w-[5vw]" />
       </colgroup>
       <thead>
-        <tr className="text-[0.85em] text-gray-l [&>th]:px-[0.3vw] [&>th]:py-0 [&>th]:text-[1em]" style={{ height: 5 * z + 'vh' }}>
-          <th className="text-left font-medium">Pos</th>
-          <th className="text-left font-medium">{s.nameLabel}</th>
-          <th className="text-center font-medium">{s.scoreLabel}</th>
-          <th className="text-center font-medium">Thru</th>
-          {c.par.map((p, i) => (
-            <th key={i} className={cell + ' font-medium ' + (n === 18 && i === 9 ? 'border-l border-line' : '')}>
-              <span className="block">{i + 1}</span>
-              <span className="block text-[0.75em] text-gray">{p * s.parTimes}</span>
+        <tr className="text-[0.75em] text-gray-l [&>th]:px-[0.3vw] [&>th]:py-0 [&>th]:text-[1em] [&>th]:font-medium" style={{ height: 6 * z + 'vh' }}>
+          <th className="text-left">Pos</th>
+          <th className="text-left">{s.nameLabel}</th>
+          <th className="text-center">{s.scoreLabel}</th>
+          <th className="text-center">Thru</th>
+          {shown.map(({ i, par }) => (
+            <th key={i} className={'text-center' + turn(i)}>
+              <span className={flip + 'block'}>
+                <span className="block text-cream">{i + 1}</span>
+                <span className="block text-[0.8em] text-gray">Par {par}</span>
+              </span>
             </th>
           ))}
-          <th className="text-center font-medium">Tot</th>
+          <th className="text-center">Tot</th>
         </tr>
       </thead>
       <tbody>
@@ -246,14 +262,14 @@ function Table({ e, s }: { e: Ev; s: Extract<Screen, { kind: 'table' }> }) {
               <span className="block truncate font-semibold">{r.name}</span>
               {r.sub && <span className="line-clamp-2 text-[0.7em] leading-snug text-gray-l">{r.sub}</span>}
             </td>
-            <td className={'text-center text-[1.25em] font-bold ' + (r.under ? 'text-up' : '')}>{r.score}</td>
+            <td className={'text-center text-[1.3em] font-bold ' + (r.under ? 'text-up' : '')}>{r.score}</td>
             <td className="text-center text-gray-l">{r.thru}</td>
-            {c.par.map((p, i) => {
+            {shown.map(({ i, par }) => {
               const v = r.holes[i];
               return (
-                <td key={i} className={cell + (n === 18 && i === 9 ? ' border-l border-line' : '')}>
+                <td key={i} className={'px-[0.3vw] text-center' + turn(i)}>
                   {v != null && (
-                    <span className={'inline-flex size-[min(1.55em,2.5vw)] items-center justify-center text-[min(1em,1.9vw)] ' + (r.won?.[i] ? 'rounded-[0.6vh] bg-gold font-bold text-white' : strokeShape(v, p * s.parTimes))}>{v}</span>
+                    <span style={delay(k + 1)} className={flip + 'inline-flex size-[1.6em] items-center justify-center ' + (r.won?.[i] ? 'rounded-[0.6vh] bg-gold font-bold text-white' : strokeShape(v, par))}>{v}</span>
                   )}
                 </td>
               );
