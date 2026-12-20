@@ -5,7 +5,7 @@ import ContentCopyRounded from '@mui/icons-material/ContentCopyRounded';
 import PersonRemoveRounded from '@mui/icons-material/PersonRemoveRounded';
 import { authMessage } from '../hooks/useAuth';
 import { CourseEditor, courseProblem } from './CourseEditor';
-import { deleteEvent, MAX_PLAYERS, removeGolfer, updateEvent, type EventDoc, type Status } from './events';
+import { deleteEvent, MAX_PLAYERS, removeGolfer, startRound, updateEvent, type EventDoc, type Status } from './events';
 import { FormatOptions, RyderSetup } from './FormatSetup';
 import { newRyder } from './formats';
 import { FORMATS, TEAM_FORMATS, type Card, type Course, type Format, type Group } from './scoring';
@@ -113,7 +113,7 @@ function Groups({ e, name, run }: { e: EventDoc; name: (u: string) => string; ru
   );
 }
 
-export function Manage({ e, cards, name }: { e: EventDoc; cards: Record<string, Card>; name: (u: string) => string }) {
+export function Manage({ e, cards, name, me }: { e: EventDoc; cards: Record<string, Card>; name: (u: string) => string; me: string }) {
   const navigate = useNavigate();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<null | 'delete' | Status>(null);
@@ -142,7 +142,7 @@ export function Manage({ e, cards, name }: { e: EventDoc; cards: Record<string, 
   const copy = (text: string) => navigator.clipboard.writeText(text).then(() => setMsg({ ok: true, text: 'Copied.' }), () => setMsg({ ok: false, text: 'Copy failed; select the text instead.' }));
 
   const STATUS: Record<Status, { next: Status; label: string; body: string }[]> = {
-    open: [{ next: 'live', label: 'Start the round', body: 'Golfers and scorers can enter scores, and the leaderboard goes live. Golfers can no longer leave.' }],
+    open: [{ next: 'live', label: 'Start the round', body: 'Golfers and scorers can enter scores, and the leaderboard goes live. Golfers can no longer leave. Each golfer’s handicap index comes from their profile, unless their card already has one.' }],
     live: [{ next: 'done', label: 'Make it final', body: 'Scores lock for everyone but you, and the leaderboard shows as final.' }],
     done: [{ next: 'live', label: 'Reopen scoring', body: 'Golfers and scorers can change scores again.' }],
   };
@@ -238,6 +238,7 @@ export function Manage({ e, cards, name }: { e: EventDoc; cards: Record<string, 
               const c = confirm;
               setConfirm(null);
               if (c === 'delete') run(() => deleteEvent(e).then(() => navigate('/')), 'Deleted.');
+              else if (c === 'live' && e.status === 'open') run(() => startRound(e, cards, me), 'The round is live.');
               else if (c) run(() => updateEvent(e, { status: c }), c === 'live' ? 'The round is live.' : 'The leaderboard is final.');
             }}
           >

@@ -1,6 +1,6 @@
 rules_version = '2';
 
-// profiles/{uid}               each account's name, username and picture link (no email)
+// profiles/{uid}               each account's name, username, picture link and handicap index (no email)
 // usernames/{username}         { uid }: makes usernames unique
 // emailUids/{lowercase email}  { uid }: older accounts' email link, deleted with the account
 // admins/{lowercase email}     who counts as an admin
@@ -41,7 +41,9 @@ service cloud.firestore {
     }
 
     function validProfile(d, uid) {
-      return d.keys().hasOnly(['uid', 'firstName', 'lastName', 'username', 'photoUrl', 'createdAt', 'updatedAt'])
+      return d.keys().hasOnly(['uid', 'firstName', 'lastName', 'username', 'photoUrl', 'handicapIndex', 'createdAt', 'updatedAt'])
+        && (d.get('handicapIndex', null) == null
+            || (d.handicapIndex is number && d.handicapIndex >= -10 && d.handicapIndex <= 54))
         && d.uid == uid
         && d.firstName is string && d.firstName.size() > 0 && d.firstName.size() <= 50
         && d.lastName is string && d.lastName.size() <= 50

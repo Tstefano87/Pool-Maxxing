@@ -110,7 +110,7 @@ export default function TournamentPage() {
 
       {view === 'board' && <Leaderboard e={e} cards={cards} names={names} me={me} />}
       {view === 'card' && <ScoreEntry e={e} cards={cards} me={me} name={names.name} />}
-      {view === 'manage' && <Manage key={e.id} e={e} cards={cards} name={names.name} />}
+      {view === 'manage' && <Manage key={e.id} e={e} cards={cards} name={names.name} me={me} />}
     </section>
   );
 }

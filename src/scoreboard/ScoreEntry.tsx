@@ -3,6 +3,7 @@ import { Alert, Button, Chip, IconButton, MenuItem, TextField } from '@mui/mater
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { authMessage } from '../hooks/useAuth';
+import { parseHandicapIndex } from '../domain/profile';
 import { saveCard, type EventDoc } from './events';
 import { ballHandicap, kindOf, matchBalls, scrambleHandicap, SESSION_KINDS, teamCardId } from './formats';
 import { emptyCard, HoleGrid } from './Leaderboard';
@@ -79,8 +80,8 @@ export function ScoreEntry({ e, cards, me, name }: { e: EventDoc; cards: Record<
   };
   const canSetIndex = indexOwner === me || (isHost && !!indexOwner);
   const saveIndex = () => {
-    const v = indexText.trim() === '' ? null : Math.round(Number(indexText) * 10) / 10;
-    if (v != null && (isNaN(v) || v < -10 || v > 54)) return setErr('A handicap index is between -10 and 54.');
+    const v = parseHandicapIndex(indexText);
+    if (v === undefined) return setErr('A handicap index is between -10 and 54.');
     if (ownerCard && v !== ownerCard.index) save({ ...ownerCard, index: v });
   };
 

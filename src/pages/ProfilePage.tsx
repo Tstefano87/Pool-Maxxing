@@ -40,7 +40,7 @@ export default function ProfilePage() {
           <Avatar name={name} photo={p.photoUrl} size={88} border="var(--gold)" />
           <div className="min-w-0">
             <h2 className="font-display text-4xl leading-none tracking-wide text-cream">{name}</h2>
-            <p className="mt-1 text-lg text-gray-l">@{p.username}</p>
+            <p className="mt-1 text-lg text-gray-l">@{p.username}{p.handicapIndex != null && ' · Handicap index ' + (p.handicapIndex < 0 ? '+' + -p.handicapIndex : p.handicapIndex)}</p>
           </div>
         </div>
 

@@ -9,8 +9,9 @@ import {
   serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { PROFILES } from '../lib/profiles';
 import { sharedCards, type Ryder } from './formats';
-import { DEFAULT_OPTS, type Card, type Course, type Format, type Group, type Opts } from './scoring';
+import { DEFAULT_OPTS, fitCard, type Card, type Course, type Format, type Group, type Opts } from './scoring';
 
 export const EVENTS = 'events';
 export const EVENT_CODES = 'eventCodes';
@@ -184,6 +185,21 @@ export async function updateEvent(e: EventDoc, patch: Patch, raw: Record<string,
   if (patch.startsAt) data.startsAt = Timestamp.fromDate(patch.startsAt);
   if (patch.groups) data.scorers = scorersOf(patch.groups);
   await updateDoc(doc(db, EVENTS, e.id), data);
+}
+
+/** Starts the round. Golfers without an index on their card get the one on their profile, kept
+ *  for this tournament even if they change their profile later (as a real event would). */
+export async function startRound(e: EventDoc, cards: Record<string, Card>, byUid: string) {
+  const need = e.memberUids.filter((u) => cards[u]?.index == null);
+  const found = await Promise.all(need.map((u) => getDoc(doc(db, PROFILES, u)).then((s) => s.data()?.handicapIndex ?? null, () => null)));
+  const batch = writeBatch(db);
+  need.forEach((u, k) => {
+    if (found[k] == null) return;
+    const card = fitCard(cards[u] ?? { uid: u, index: null, strokes: [] }, e.course);
+    batch.set(doc(db, EVENTS, e.id, 'cards', u), { index: found[k], strokes: card.strokes, updatedBy: byUid, updatedAt: serverTimestamp() });
+  });
+  await batch.commit();
+  await updateEvent(e, { status: 'live' });
 }
 
 /** Takes a golfer out of the tournament, its groups and its Ryder Cup teams and matches. The golfer

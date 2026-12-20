@@ -31,7 +31,8 @@ describe('profiles', () => {
       return b.commit();
     };
     await assertFails(make({ email: 'ann@x.test' }));
-    await assertSucceeds(make({}));
+    await assertFails(make({ handicapIndex: 99 }));
+    await assertSucceeds(make({ handicapIndex: 12.4 }));
   });
 });
 

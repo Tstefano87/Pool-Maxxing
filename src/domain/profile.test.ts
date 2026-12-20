@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fullName, splitName, suggestUsername, validateProfile } from './profile';
+import { fullName, parseHandicapIndex, splitName, suggestUsername, validateProfile } from './profile';
 
 describe('profile helpers', () => {
   it('splits a display name into first and last', () => {
@@ -24,6 +24,10 @@ describe('profile helpers', () => {
     expect(validateProfile({ ...ok, username: 'TROY_S' })).toEqual({}); // normalized to lowercase
     expect(validateProfile({ ...ok, photoUrl: 'javascript:alert(1)' }).photoUrl).toBeTruthy();
     expect(validateProfile({ ...ok, photoUrl: null })).toEqual({});
+  });
+
+  it('reads a handicap index', () => {
+    expect(['', '12.44', '+2.1', '0', '55', 'abc'].map(parseHandicapIndex)).toEqual([null, 12.4, -2.1, 0, undefined, undefined]);
   });
 
   it('joins full names', () => {

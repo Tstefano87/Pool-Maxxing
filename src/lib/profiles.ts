@@ -1,6 +1,6 @@
 import { deleteField, doc, getDoc, serverTimestamp, updateDoc, writeBatch } from 'firebase/firestore';
 import { db } from './firebase';
-import { normalizeUsername, type ProfileFields } from '../domain/profile';
+import { normalizeUsername, type Profile, type ProfileFields } from '../domain/profile';
 
 export const PROFILES = 'profiles';
 export const USERNAMES = 'usernames';
@@ -51,11 +51,14 @@ export async function deleteProfileData(uid: string, email: string) {
   await batch.commit();
 }
 
-export async function updateProfileFields(uid: string, f: Pick<ProfileFields, 'firstName' | 'lastName' | 'photoUrl'>) {
+export type EditableProfile = Pick<Profile, 'firstName' | 'lastName' | 'photoUrl' | 'handicapIndex'>;
+
+export async function updateProfileFields(uid: string, f: EditableProfile) {
   await updateDoc(doc(db, PROFILES, uid), {
     firstName: f.firstName.trim(),
     lastName: f.lastName.trim(),
     photoUrl: f.photoUrl?.trim() || null,
+    handicapIndex: f.handicapIndex ?? null,
     email: deleteField(), // older profiles stored it; profiles are readable by other players
     updatedAt: serverTimestamp(),
   });
