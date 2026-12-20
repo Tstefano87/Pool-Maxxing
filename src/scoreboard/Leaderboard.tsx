@@ -8,11 +8,14 @@ type Names = { name: (uid: string) => string; byUid: Record<string, Profile | nu
 const emptyCard = (uid: string, c: Course): Card => ({ uid, index: null, strokes: Array(c.par.length).fill(0) });
 
 /** Score shape by result: circle under par, square over, as on a printed card. */
+export function strokeShape(s: number, par: number) {
+  const d = s - par;
+  return (d <= -2 ? 'rounded-full ring-2 ring-up' : d === -1 ? 'rounded-full ring-1 ring-up' : d === 1 ? 'ring-1 ring-gray' : d >= 2 ? 'ring-2 ring-gray' : '') + (d < 0 ? ' text-up' : '');
+}
+
 function Stroke({ s, par }: { s: number; par: number }) {
   if (!s) return <span className="text-gray">·</span>;
-  const d = s - par;
-  const shape = d <= -2 ? 'rounded-full ring-2 ring-up' : d === -1 ? 'rounded-full ring-1 ring-up' : d === 1 ? 'ring-1 ring-gray' : d >= 2 ? 'ring-2 ring-gray' : '';
-  return <span className={'inline-flex h-6 w-6 items-center justify-center ' + shape + (d < 0 ? ' text-up' : '')}>{s}</span>;
+  return <span className={'inline-flex h-6 w-6 items-center justify-center ' + strokeShape(s, par)}>{s}</span>;
 }
 
 /** One golfer's card: par, strokes, and the holes they get a stroke on. */

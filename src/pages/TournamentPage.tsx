@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { NavLink, useParams } from 'react-router';
 import { Alert, Button } from '@mui/material';
+import TvRounded from '@mui/icons-material/TvRounded';
 import { PageHeader } from '../components/AppShell';
 import { Loading } from '../components/guards';
 import { authMessage, useAuth } from '../hooks/useAuth';
@@ -69,7 +70,13 @@ export default function TournamentPage() {
         eyebrow={e.course.name + (e.course.tee ? ' · ' + e.course.tee + ' tees' : '')}
         title={e.name}
         sub={[when(e.startsAt), FORMATS[e.format].label + (e.handicaps ? ', net' : ', gross'), e.memberUids.length + ' of ' + e.maxPlayers + ' golfers', 'hosted by ' + names.name(e.hostUid)].join(' · ')}
-        action={<span className="flex items-center gap-3"><StatusChip e={e} />{join}</span>}
+        action={
+          <span className="flex flex-wrap items-center gap-3">
+            <StatusChip e={e} />
+            <Button component="a" href={'/t/' + e.id + '/tv'} target="_blank" rel="noopener" color="inherit" startIcon={<TvRounded />}>Scoreboard mode</Button>
+            {join}
+          </span>
+        }
       />
       {err && <Alert severity="error" variant="outlined" sx={{ mb: 3 }}>{err}</Alert>}
       {myGroup && (
