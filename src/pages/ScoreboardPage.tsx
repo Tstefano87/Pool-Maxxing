@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { Loading } from '../components/guards';
 import { useEvent, useProfiles } from '../scoreboard/hooks';
 import { TEAM_COLORS } from '../scoreboard/Boards';
@@ -39,14 +39,46 @@ function useClock() {
 
 type Ev = NonNullable<ReturnType<typeof useEvent>['event']>;
 
+/** Opened from the tournament page: full screen until Esc, then back to `exitTo`. */
+export type ScoreboardState = { exitTo: string };
+
+/** Leaves the board when full screen ends (Esc), or on Esc where full screen isn't available. */
+function useExitOnEsc(exitTo: string | undefined) {
+  const navigate = useNavigate();
+  const [hint, setHint] = useState(!!exitTo);
+  useEffect(() => {
+    if (!exitTo) return;
+    const leave = () => navigate(exitTo, { replace: true });
+    const onChange = () => !document.fullscreenElement && leave();
+    const onKey = (k: KeyboardEvent) => k.key === 'Escape' && !document.fullscreenElement && leave();
+    const t = setTimeout(() => setHint(false), 3000);
+    document.addEventListener('fullscreenchange', onChange);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      clearTimeout(t);
+      document.removeEventListener('fullscreenchange', onChange);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [exitTo, navigate]);
+  return hint;
+}
+
 export default function ScoreboardPage() {
   const { id } = useParams();
+  const hint = useExitOnEsc((useLocation().state as ScoreboardState | null)?.exitTo);
   const { event: e, cards } = useEvent(id);
   const names = useProfiles(e ? e.memberUids : []);
   useWakeLock();
   if (e === undefined) return <Loading label="Loading the scoreboard…" />;
   if (!e) return <div className="flex h-dvh items-center justify-center bg-bg text-[3vh] text-gray-l">This tournament isn't available. It may be private or deleted.</div>;
-  return <ScoreboardView e={e} cards={cards} name={names.name} />;
+  return (
+    <>
+      <ScoreboardView e={e} cards={cards} name={names.name} />
+      <p aria-live="polite" className={'pointer-events-none fixed top-[4vh] left-1/2 -translate-x-1/2 rounded-full bg-black/75 px-[2vw] py-[1vh] text-[2.2vh] text-white transition-opacity duration-500 ' + (hint ? 'opacity-100' : 'opacity-0')}>
+        Press <kbd className="rounded border border-white/40 px-[0.5vw] font-sans">Esc</kbd> to exit full screen
+      </p>
+    </>
+  );
 }
 
 /** One row of the TV table: a golfer or a team, with a score per hole. */
