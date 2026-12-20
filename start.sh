@@ -2,7 +2,6 @@
 # Start the app on localhost in the background.
 #   ./start.sh              dev server with hot reload, live database   (port 5173)
 #   ./start.sh --prod       production build served locally            (port 4173)
-#   ./start.sh --mock       dev server on a local snapshot, mock/seed.json
 #   ./start.sh --port 5200  pick a port
 # Stop it with ./stop.sh. Logs: .run/app.log
 set -euo pipefail
@@ -13,9 +12,8 @@ port=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --prod) mode=prod ;;
-    --mock) mode=mock ;;
     --port) port="${2:?--port needs a number}"; shift ;;
-    -h|--help) sed -n '2,7p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "Unknown option: $1 (try --help)" >&2; exit 1 ;;
   esac
   shift
@@ -48,14 +46,6 @@ case "$mode" in
     echo "→ Building…"
     npm run build --silent
     cmd=("$vite" preview --port "$port" --strictPort)
-    ;;
-  mock)
-    if [ ! -f mock/seed.json ]; then
-      echo 'mock/seed.json not found. Create it as { "golfpool": { "state": …, "scores": … } } with TEST codes only.' >&2
-      exit 1
-    fi
-    export VITE_MOCK_URL=/mock/seed.json
-    cmd=("$vite" --port "$port" --strictPort)
     ;;
   *)
     cmd=("$vite" --port "$port" --strictPort)

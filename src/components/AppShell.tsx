@@ -1,83 +1,208 @@
-import { NavLink, Outlet } from 'react-router';
+import { useState, type ReactElement, type ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
+import { Drawer, IconButton, Tooltip } from '@mui/material';
+import AddCircleOutlineRounded from '@mui/icons-material/AddCircleOutlineRounded';
+import DarkModeRounded from '@mui/icons-material/DarkModeRounded';
+import EmojiEventsRounded from '@mui/icons-material/EmojiEventsRounded';
+import HelpOutlineRounded from '@mui/icons-material/HelpOutlineRounded';
+import LightModeRounded from '@mui/icons-material/LightModeRounded';
+import LogoutRounded from '@mui/icons-material/LogoutRounded';
+import MenuRounded from '@mui/icons-material/MenuRounded';
+import SettingsRounded from '@mui/icons-material/SettingsRounded';
+import PersonRounded from '@mui/icons-material/PersonRounded';
 import { useAuth } from '../hooks/useAuth';
-import { usePool } from '../hooks/usePool';
 import { useTheme } from '../hooks/useTheme';
+import { fullName } from '../domain/profile';
+import { Avatar } from './Avatar';
 
-const tabs = [
-  { to: '/', label: 'Standings', end: true },
-  { to: '/tournament', label: 'Tournament' },
-  { to: '/my-team', label: 'My Team' },
-  { to: '/draft', label: 'Draft' },
-  { to: '/history', label: 'History' },
-  { to: '/settings', label: 'Settings' },
-  { to: '/help', label: 'Help' },
-  { to: '/admin', label: 'Admin', admin: true },
+type NavItem = { to: string; label: string; icon: ReactElement; end?: boolean; tab?: boolean };
+
+const NAV: NavItem[] = [
+  { to: '/', label: 'Tournaments', icon: <EmojiEventsRounded />, end: true, tab: true },
+  { to: '/new', label: 'New tournament', icon: <AddCircleOutlineRounded />, tab: true },
+  { to: '/profile', label: 'Profile', icon: <PersonRounded />, tab: true },
+  { to: '/settings', label: 'Settings', icon: <SettingsRounded />, tab: true },
+  { to: '/help', label: 'Help', icon: <HelpOutlineRounded /> },
 ];
-
-export function AppShell() {
-  const { session, logout } = useAuth();
-  const { status, error } = usePool();
-  const { theme, toggle } = useTheme();
-  const visible = tabs.filter((t) => !t.admin || session?.isAdmin);
-
+function Wordmark({ className = '' }: { className?: string }) {
   return (
-    <>
-      <nav className="sticky top-0 z-[200] bg-[var(--nav-bg)] shadow-[0_2px_20px_rgba(0,0,0,.35)] backdrop-blur-md">
-        <div className="mx-auto flex h-11 max-w-[1200px] items-center gap-3 border-b border-line px-4">
-          <div className="flex items-center gap-2 font-display text-2xl tracking-[3px] text-gold">
-            <img src="/logo-mark.png" alt="" className="h-6 w-6 rounded" />
-            GOLF<span className="text-cream">POOL</span>
-          </div>
-          <div className="flex-1" />
-          <span className="max-w-32 truncate font-mono text-xs text-gold-l">
-            {session?.user}
-            {session?.isAdmin ? ' ★' : ''}
-          </span>
-          <button className="btn-ghost px-2" onClick={toggle} aria-label="Toggle theme">
-            {theme === 'dark' ? '🌙' : '☀️'}
-          </button>
-          <button className="btn-ghost" onClick={logout}>
-            Logout
-          </button>
-        </div>
-        <div className="overflow-x-auto border-b border-line [scrollbar-width:none]">
-          <div className="mx-auto flex max-w-[1200px] px-2">
-            {visible.map((t) => (
-              <NavLink
-                key={t.to}
-                to={t.to}
-                end={t.end}
-                className={({ isActive }) =>
-                  'whitespace-nowrap border-b-2 px-3.5 py-2.5 font-display text-[0.95rem] tracking-wider transition ' +
-                  (isActive ? 'border-gold text-gold' : 'border-transparent text-gray-l hover:text-cream')
-                }
-              >
-                {t.label}
-              </NavLink>
-            ))}
-          </div>
-        </div>
-      </nav>
-      {status !== 'live' && (
-        <div className={'px-4 py-1.5 text-center font-mono text-xs ' + (status === 'connecting' ? 'bg-bg3 text-gray-l' : 'bg-red/20 text-red-l')}>
-          {status === 'connecting' && 'Connecting to live sync…'}
-          {status === 'offline' && '🔴 Offline — showing the last data this device saw'}
-          {status === 'error' && '🔴 Firebase error: ' + error}
-        </div>
-      )}
-      <main className="mx-auto max-w-[1200px] px-3.5 pt-5 pb-16">
-        <Outlet />
-      </main>
-    </>
+    <span className={'flex items-center gap-2.5 whitespace-nowrap font-display leading-none text-white ' + className}>
+      <img src="/logo-on-dark.png" alt="" className="h-[1.9em] w-auto" />
+      <span>Pool Maxxing</span>
+    </span>
   );
 }
 
-export function PageHeader({ eyebrow, title, sub }: { eyebrow?: string; title: string; sub?: string }) {
+function SideNav({ items, onNavigate }: { items: NavItem[]; onNavigate?: () => void }) {
   return (
-    <header className="mb-4">
-      {eyebrow && <p className="font-display text-sm tracking-[3px] text-gold-d">{eyebrow}</p>}
-      <h1 className="font-display text-4xl leading-none tracking-wider text-gold">{title}</h1>
-      {sub && <p className="mt-1 text-sm text-gray-l">{sub}</p>}
+    <nav aria-label="Main" className="flex flex-col gap-0.5 px-3">
+      {items.map((item) => (
+        <NavLink
+          key={item.to}
+          to={item.to}
+          end={item.end}
+          onClick={onNavigate}
+          className={({ isActive }) =>
+            'relative flex items-center gap-3 rounded-md px-3 py-2 text-[0.95rem] font-medium transition-colors ' +
+            (isActive ? 'bg-white/12 text-white' : 'text-white/70 hover:bg-white/6 hover:text-white')
+          }
+        >
+          {({ isActive }) => (
+            <>
+              {isActive && <span className="absolute inset-y-2 left-0 w-1 rounded-full bg-yellow" />}
+              <span className={'flex ' + (isActive ? 'text-yellow' : '')}>{item.icon}</span>
+              {item.label}
+            </>
+          )}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+/** You, linking to your profile. */
+function YouCard() {
+  const { session } = useAuth();
+  if (!session) return null;
+  const name = fullName(session.profile) || '@' + session.profile.username;
+  return (
+    <Link
+      to="/profile"
+      className="-m-1.5 flex min-w-0 flex-1 items-center gap-3 rounded-lg p-1.5 transition-colors hover:bg-white/10"
+      title="Your profile"
+    >
+      <Avatar name={name} photo={session.profile.photoUrl} size={40} border="var(--yellow)" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold text-white">{name}</span>
+        <span className="block truncate text-sm text-white/60">@{session.profile.username}</span>
+      </span>
+    </Link>
+  );
+}
+
+function ThemeButton({ className = '' }: { className?: string }) {
+  const { theme, toggle } = useTheme();
+  const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+  return (
+    <Tooltip title={label}>
+      <IconButton onClick={toggle} aria-label={label} className={className} sx={{ color: 'inherit' }}>
+        {theme === 'dark' ? <LightModeRounded fontSize="small" /> : <DarkModeRounded fontSize="small" />}
+      </IconButton>
+    </Tooltip>
+  );
+}
+
+function SignOutButton() {
+  const { logout } = useAuth();
+  return (
+    <Tooltip title="Sign out">
+      <IconButton onClick={logout} aria-label="Sign out" sx={{ color: 'inherit' }}>
+        <LogoutRounded fontSize="small" />
+      </IconButton>
+    </Tooltip>
+  );
+}
+
+export function AppShell() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const { pathname } = useLocation();
+  const items = NAV;
+  const wide = pathname.startsWith('/t/');
+
+  return (
+    <div className="min-h-dvh lg:grid lg:grid-cols-[260px_1fr]">
+      {/* Desktop sidebar */}
+      <aside className="sticky top-0 hidden h-dvh flex-col bg-sidebar text-white lg:flex">
+        <Link to="/" className="px-5 pb-6 pt-7 text-[1.5rem]" aria-label="Home">
+          <Wordmark />
+        </Link>
+        <SideNav items={items} />
+        <div className="mt-auto border-t border-white/10 p-4">
+          <div className="mb-3 flex items-center justify-between text-white/70">
+            <span className="text-sm">Appearance</span>
+            <ThemeButton />
+          </div>
+          <div className="flex items-center gap-2">
+            <YouCard />
+            <span className="text-white/60">
+              <SignOutButton />
+            </span>
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile top bar */}
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between bg-sidebar px-2 text-white lg:hidden">
+        <span className="flex items-center">
+          <IconButton aria-label="Open menu" onClick={() => setMenuOpen(true)} sx={{ color: 'inherit' }}>
+            <MenuRounded />
+          </IconButton>
+          <Link to="/" className="text-xl" aria-label="Home">
+            <Wordmark />
+          </Link>
+        </span>
+        <span className="flex items-center text-white/80">
+          <ThemeButton />
+          <SignOutButton />
+        </span>
+      </header>
+
+      <Drawer
+        open={menuOpen}
+        onClose={() => setMenuOpen(false)}
+        slotProps={{ paper: { sx: { width: 280, bgcolor: 'var(--sidebar)', color: '#fff', backgroundImage: 'none' } } }}
+      >
+        <div className="px-5 pb-6 pt-6 text-[1.5rem]">
+          <Wordmark />
+        </div>
+        <SideNav items={items} onNavigate={() => setMenuOpen(false)} />
+        <div className="mt-auto flex items-center border-t border-white/10 p-4" onClick={() => setMenuOpen(false)}>
+          <YouCard />
+        </div>
+      </Drawer>
+
+      <div className="min-w-0">
+        <main className="px-4 pb-28 pt-6 sm:px-6 lg:px-10 lg:pb-12 lg:pt-10">
+          <div className={'mx-auto ' + (wide ? 'max-w-6xl' : 'max-w-5xl')}>
+            <Outlet />
+          </div>
+        </main>
+      </div>
+
+      {/* Mobile tab bar */}
+      <nav
+        aria-label="Main"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-4 border-t border-line bg-bg2 pb-[env(safe-area-inset-bottom)] lg:hidden"
+      >
+        {items
+          .filter((n) => n.tab)
+          .map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) =>
+                'flex flex-col items-center gap-0.5 py-2 text-xs font-semibold ' + (isActive ? 'text-gold' : 'text-gray-l')
+              }
+            >
+              {item.icon}
+              {item.label}
+            </NavLink>
+          ))}
+      </nav>
+    </div>
+  );
+}
+
+export function PageHeader({ eyebrow, title, sub, action }: { eyebrow?: string; title: string; sub?: string; action?: ReactNode }) {
+  return (
+    <header className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div>
+        {eyebrow && <p className="font-display text-base text-gold-d">{eyebrow}</p>}
+        <h1 className="font-display text-5xl leading-none tracking-wider text-cream">{title}</h1>
+        {sub && <p className="mt-2 text-gray-l">{sub}</p>}
+      </div>
+      {action}
     </header>
   );
 }

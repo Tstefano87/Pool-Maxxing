@@ -1,7 +1,16 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Navigate } from 'react-router';
 import { authMessage, useAuth } from '../hooks/useAuth';
-import { AuthCard, Divider, FormError, FormNotice, GoogleButton } from '../components/AuthCard';
+import { Alert, Button, Checkbox, FormControlLabel, Link, TextField } from '@mui/material';
+import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded';
+import ErrorOutlineRounded from '@mui/icons-material/ErrorOutlineRounded';
+import MarkEmailUnreadRounded from '@mui/icons-material/MarkEmailUnreadRounded';
+import BadgeRounded from '@mui/icons-material/BadgeRounded';
+import { Avatar } from '../components/Avatar';
+import RefreshRounded from '@mui/icons-material/RefreshRounded';
+import { AuthCard, Divider, FormError, FormNotice, GoogleButton, PasswordField } from '../components/AuthCard';
+import { UsernameField } from '../components/UsernameField';
+import { splitName, suggestUsername, validateProfile, type ProfileErrors } from '../domain/profile';
 import { isAuthHost } from '../lib/hosts';
 import { Loading } from '../components/guards';
 
@@ -10,28 +19,36 @@ type Mode = 'signin' | 'signup' | 'forgot';
 export default function LoginPage() {
   const { status } = useAuth();
   if (status === 'loading') return <Loading />;
-  if (status === 'ready') return <Navigate to="/my-team" replace />;
+  if (status === 'ready') return <Navigate to="/" replace />;
   if (status === 'unverified') return <VerifyEmail />;
-  if (status === 'noTeam') return <NoTeam />;
+  if (status === 'needsProfile') return <FinishProfile />;
   if (status === 'error') return <DataError />;
   return <SignedOut />;
 }
 
 function SignedOut() {
-  const { signIn, signUp, signInWithGoogle, sendReset } = useAuth();
+  const { signIn, signUp, signInWithGoogle, sendReset, redirectError } = useAuth();
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
+  const [username, setUsername] = useState('');
+  const [fieldErrs, setFieldErrs] = useState<ProfileErrors>({});
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [remember, setRemember] = useState(true);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (redirectError) setErr(authMessage(redirectError));
+  }, [redirectError]);
 
   const go = (m: Mode) => {
     setMode(m);
     setErr('');
     setNotice('');
+    setFieldErrs({});
     setPassword('');
     setConfirm('');
   };
@@ -57,31 +74,42 @@ function SignedOut() {
       });
     }
     if (mode === 'signup') {
+      const errs = validateProfile({ firstName, lastName, username, photoUrl: null });
+      setFieldErrs(errs);
+      if (Object.keys(errs).length) return setErr('Check the highlighted fields.');
       if (password.length < 8) return setErr('Use at least 8 characters for your password.');
       if (password !== confirm) return setErr("Passwords don't match.");
-      return run(() => signUp(email, password));
+      return run(() => signUp({ firstName, lastName, username, email, password }));
     }
     return run(() => signIn(email, password, remember));
   }
 
   const title = mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create your account' : 'Reset your password';
+  const intro =
+    mode === 'signin'
+      ? 'See live leaderboards and enter your scores.'
+      : mode === 'signup'
+        ? 'Your name is what other golfers see on the leaderboard.'
+        : "Enter your account email and we'll send you a link to choose a new password.";
 
   return (
     <AuthCard
+      title={title}
+      intro={intro}
       footer={
         mode === 'signin' ? (
-          <>New to the pool? <button className="cursor-pointer text-gold hover:underline" onClick={() => go('signup')}>Create an account</button></>
+          <>New here? <Link component="button" type="button" color="secondary" onClick={() => go('signup')}>Create an account</Link></>
         ) : (
-          <button className="cursor-pointer text-gold hover:underline" onClick={() => go('signin')}>← Back to sign in</button>
+          <Link component="button" type="button" color="secondary" onClick={() => go('signin')} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+            <ArrowBackRounded fontSize="small" /> Back to sign in
+          </Link>
         )
       }
     >
-      <h2 className="mb-4 text-center font-display text-2xl tracking-wider text-cream">{title}</h2>
-
       {mode !== 'forgot' && !isAuthHost() && (
-        <p className="mb-4 rounded-lg border border-line px-3 py-2 text-center text-xs text-gray-l">
+        <Alert severity="info" variant="outlined" sx={{ mb: 3 }}>
           Preview link: Google sign-in only works on the live site. Use your email and password here.
-        </p>
+        </Alert>
       )}
       {mode !== 'forgot' && isAuthHost() && (
         <>
@@ -90,74 +118,85 @@ function SignedOut() {
             label={mode === 'signup' ? 'Sign up with Google' : 'Continue with Google'}
             onClick={() => run(signInWithGoogle)}
           />
-          <Divider label="or with email" />
+          <Divider label="or use your email" />
         </>
       )}
-      {mode === 'forgot' && (
-        <p className="mb-4 text-center text-sm text-gray-l">Enter your account email and we'll send you a link to choose a new password.</p>
-      )}
 
-      <form onSubmit={submit} noValidate>
-        <label className="label" htmlFor="email">Email</label>
-        <input
-          id="email"
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        {mode === 'signup' && (
+          <>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <TextField
+                label="First name"
+                value={firstName}
+                onChange={(e) => setFirstName(e.target.value)}
+                autoComplete="given-name"
+                required
+                autoFocus
+                error={!!fieldErrs.firstName}
+                helperText={fieldErrs.firstName}
+              />
+              <TextField
+                label="Last name"
+                value={lastName}
+                onChange={(e) => setLastName(e.target.value)}
+                autoComplete="family-name"
+                required
+                error={!!fieldErrs.lastName}
+                helperText={fieldErrs.lastName}
+              />
+            </div>
+            <UsernameField value={username} onChange={setUsername} error={fieldErrs.username} />
+          </>
+        )}
+        <TextField
+          label="Email"
           type="email"
-          className="field mb-3"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           autoComplete="email"
-          inputMode="email"
           required
-          autoFocus
+          autoFocus={mode !== 'signup'}
+          slotProps={{ htmlInput: { inputMode: 'email' } }}
         />
         {mode !== 'forgot' && (
-          <>
-            <div className="flex items-baseline justify-between">
-              <label className="label" htmlFor="password">Password</label>
-              {mode === 'signin' && (
-                <button type="button" className="cursor-pointer text-xs text-gray-l hover:text-gold" onClick={() => go('forgot')}>
-                  Forgot password?
-                </button>
-              )}
-            </div>
-            <input
-              id="password"
-              type="password"
-              className="field mb-3"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              required
-            />
-          </>
+          <PasswordField
+            label="Password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+            required
+            helperText={mode === 'signup' ? 'At least 8 characters' : undefined}
+          />
         )}
         {mode === 'signup' && (
-          <>
-            <label className="label" htmlFor="confirm">Confirm password</label>
-            <input
-              id="confirm"
-              type="password"
-              className="field mb-2"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              autoComplete="new-password"
-              required
-            />
-            <p className="mb-3 text-xs text-gray-l">Use the email the admin has on file for you — that's how your account finds your team. We'll email you a link to verify it.</p>
-          </>
+          <PasswordField
+            label="Confirm password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            autoComplete="new-password"
+            required
+            error={!!confirm && confirm !== password}
+            helperText={confirm && confirm !== password ? "Passwords don't match" : ' '}
+          />
         )}
         {mode === 'signin' && (
-          <label className="mb-4 flex items-center gap-2 text-sm text-gray-l">
-            <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} className="accent-green-l" />
-            Keep me signed in on this device
-          </label>
+          <div className="-my-1 flex items-center justify-between">
+            <FormControlLabel
+              control={<Checkbox checked={remember} onChange={(e) => setRemember(e.target.checked)} color="secondary" />}
+              label="Keep me signed in"
+            />
+            <Link component="button" type="button" color="secondary" onClick={() => go('forgot')}>
+              Forgot password?
+            </Link>
+          </div>
         )}
-        <button className="btn w-full" disabled={busy || !email.trim()}>
+        <Button type="submit" variant="contained" size="large" disabled={busy || !email.trim()} sx={{ py: 1.2 }}>
           {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create account' : 'Send reset link'}
-        </button>
-        <FormError>{err}</FormError>
-        <FormNotice>{notice}</FormNotice>
+        </Button>
       </form>
+      <FormError>{err}</FormError>
+      <FormNotice>{notice}</FormNotice>
     </AuthCard>
   );
 }
@@ -212,59 +251,102 @@ function VerifyEmail() {
 
   return (
     <AuthCard
-      footer={
-        <button className="cursor-pointer text-gold hover:underline" onClick={logout}>Use a different account</button>
+      icon={<MarkEmailUnreadRounded />}
+      title="Verify your email"
+      intro={
+        <>
+          We sent a link to <b className="text-cream">{fbUser?.email}</b>. Click it, then come back here. It can take a
+          few minutes, so check Spam too.
+        </>
       }
+      footer={<Link component="button" type="button" color="secondary" onClick={logout}>Use a different account</Link>}
     >
-      <div className="text-center">
-        <div className="mb-2 text-4xl" aria-hidden="true">✉️</div>
-        <h2 className="mb-2 font-display text-2xl tracking-wider text-cream">Verify your email</h2>
-        <p className="text-sm text-gray-l">
-          We sent a verification link to <b className="text-cream">{fbUser?.email}</b>. Click it to activate your account, then come back here. It can take a few minutes; check your Spam folder too.
-        </p>
+      <div className="flex flex-col gap-2">
+        <Button variant="contained" size="large" onClick={check} disabled={busy} sx={{ py: 1.2 }}>
+          {busy ? 'Checking…' : "I've verified my email"}
+        </Button>
+        <Button variant="outlined" color="inherit" onClick={resend} disabled={cooldown > 0} sx={{ borderColor: 'divider' }}>
+          {cooldown > 0 ? `Resend email (${cooldown}s)` : 'Resend email'}
+        </Button>
       </div>
-      <button className="btn mt-5 w-full" onClick={check} disabled={busy}>
-        {busy ? 'Checking…' : "I've verified my email"}
-      </button>
-      <button className="btn-ghost mt-2 w-full" onClick={resend} disabled={cooldown > 0}>
-        {cooldown > 0 ? `Resend email (${cooldown}s)` : 'Resend email'}
-      </button>
       <FormError>{err}</FormError>
       <FormNotice>{notice}</FormNotice>
     </AuthCard>
   );
 }
 
-function NoTeam() {
-  const { fbUser, logout } = useAuth();
+function DataError() {
+  const { logout } = useAuth();
   return (
-    <AuthCard>
-      <div className="text-center">
-        <div className="mb-2 text-4xl" aria-hidden="true">⛳</div>
-        <h2 className="mb-2 font-display text-2xl tracking-wider text-cream">No team found</h2>
-        <p className="text-sm text-gray-l">
-          You're signed in as <b className="text-cream">{fbUser?.email}</b>, but no player in the pool has that email.
-        </p>
-        <p className="mt-3 text-sm text-gray-l">Ask the pool admin to add this email to your player, then refresh this page.</p>
+    <AuthCard
+      icon={<ErrorOutlineRounded />}
+      title="Can't load your profile"
+      intro="You're signed in, but your profile didn't load. Check your connection and try again."
+    >
+      <div className="flex flex-col gap-2">
+        <Button variant="contained" size="large" startIcon={<RefreshRounded />} onClick={() => window.location.reload()} sx={{ py: 1.2 }}>
+          Try again
+        </Button>
+        <Button variant="outlined" color="inherit" onClick={logout} sx={{ borderColor: 'divider' }}>Sign out</Button>
       </div>
-      <button className="btn-ghost mt-5 w-full" onClick={() => window.location.reload()}>Refresh</button>
-      <button className="btn mt-2 w-full" onClick={logout}>Sign in with a different account</button>
     </AuthCard>
   );
 }
 
-function DataError() {
-  const { dataError, logout } = useAuth();
+/** Accounts without a profile: Google sign-ins (prefilled from Google) and older accounts. */
+function FinishProfile() {
+  const { fbUser, completeProfile, logout } = useAuth();
+  const google = fbUser?.providerData.find((p) => p.providerId === 'google.com');
+  const fromGoogle = splitName(google?.displayName || fbUser?.displayName);
+  const [firstName, setFirstName] = useState(fromGoogle.firstName);
+  const [lastName, setLastName] = useState(fromGoogle.lastName);
+  const [username, setUsername] = useState(() => suggestUsername(fbUser?.email));
+  const photoUrl = google?.photoURL || fbUser?.photoURL || null;
+  const [errs, setErrs] = useState<ProfileErrors>({});
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    const f = { firstName, lastName, username, photoUrl };
+    const v = validateProfile(f);
+    setErrs(v);
+    if (Object.keys(v).length) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await completeProfile(f);
+    } catch (e) {
+      setErr(authMessage(e));
+      setBusy(false);
+    }
+  }
+
   return (
-    <AuthCard>
-      <div className="text-center">
-        <div className="mb-2 text-4xl" aria-hidden="true">⚠️</div>
-        <h2 className="mb-2 font-display text-2xl tracking-wider text-cream">Can't load the pool</h2>
-        <p className="text-sm text-gray-l">You're signed in, but the pool data couldn't be loaded. Try again in a moment.</p>
-        {dataError && <p className="mt-3 break-words font-mono text-xs text-gray-l">{dataError}</p>}
-      </div>
-      <button className="btn mt-5 w-full" onClick={() => window.location.reload()}>Try again</button>
-      <button className="btn-ghost mt-2 w-full" onClick={logout}>Sign out</button>
+    <AuthCard
+      icon={<BadgeRounded />}
+      title="Finish your profile"
+      intro={google ? "We filled in what Google shared. Pick a username and you're in." : 'Tell other golfers who you are. Your username is permanent.'}
+      footer={<Link component="button" type="button" color="secondary" onClick={logout}>Use a different account</Link>}
+    >
+      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+        {photoUrl && (
+          <div className="flex items-center gap-3">
+            <Avatar name={firstName || '?'} photo={photoUrl} size={48} border="var(--gold)" />
+            <span className="text-gray-l">Your Google photo will be your profile picture. You can change it later.</span>
+          </div>
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <TextField label="First name" value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" required error={!!errs.firstName} helperText={errs.firstName} />
+          <TextField label="Last name" value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" required error={!!errs.lastName} helperText={errs.lastName} />
+        </div>
+        <UsernameField value={username} onChange={setUsername} error={errs.username} />
+        <TextField label="Email" value={fbUser?.email || ''} disabled helperText="From your sign-in" />
+        <Button type="submit" variant="contained" size="large" disabled={busy} sx={{ py: 1.2 }}>
+          {busy ? 'Saving…' : 'Save and continue'}
+        </Button>
+      </form>
+      <FormError>{err}</FormError>
     </AuthCard>
   );
 }

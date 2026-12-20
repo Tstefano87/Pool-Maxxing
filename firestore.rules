@@ -1,20 +1,37 @@
 rules_version = '2';
 
-// Pool data lives in two documents: golfpool/state (settings, players, teams, draft)
-// and golfpool/scores (live scores). Admins are listed in admins/{lowercase email}.
+// profiles/{uid}               each account's name, username and picture link (no email)
+// usernames/{username}         { uid }: makes usernames unique
+// emailUids/{lowercase email}  { uid }: older accounts' email link, deleted with the account
+// admins/{lowercase email}     who counts as an admin
+// events/{eventId}             a tournament: course, format, players, groups and status
+// events/{eventId}/cards/{id}  a scorecard, entered live during the round: a golfer's (id = uid),
+//                              or a scramble team's or Ryder Cup ball's (ids listed in the event's `shared`)
+// eventCodes/{code}            { eventId }: finds a private tournament from its access code
 service cloud.firestore {
   match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
     function verified() {
-      return request.auth != null && request.auth.token.email_verified == true;
+      return signedIn() && request.auth.token.email_verified == true;
     }
     function isAdmin() {
       return verified()
         && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
     }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
 
-    match /golfpool/{docId} {
-      allow read: if verified();
-      allow write: if isAdmin();
+    // Look up one exact email's account (can't be listed). Each account writes only its own.
+    match /emailUids/{email} {
+      allow get: if verified();
+      allow create, update: if verified()
+        && email == request.auth.token.email.lower()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
     // Admins can see and manage the admin list; nobody else can read it.
@@ -22,6 +39,178 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
-    // Everything else is closed.
+    function validProfile(d, uid) {
+      return d.keys().hasOnly(['uid', 'firstName', 'lastName', 'username', 'photoUrl', 'createdAt', 'updatedAt'])
+        && d.uid == uid
+        && d.firstName is string && d.firstName.size() > 0 && d.firstName.size() <= 50
+        && d.lastName is string && d.lastName.size() <= 50
+        && d.username is string && d.username.matches('^[a-z0-9_]{3,20}$')
+        && (d.photoUrl == null
+            || (d.photoUrl is string && d.photoUrl.size() <= 2000 && d.photoUrl.matches('^https?://.+')))
+        && d.updatedAt == request.time;
+    }
+
+    match /profiles/{uid} {
+      // One at a time by uid (no listing, so nobody can download everyone's); always your own.
+      allow get: if verified() || (signedIn() && request.auth.uid == uid);
+
+      // Created once, together with its username claim (same batch).
+      allow create: if signedIn() && request.auth.uid == uid
+        && validProfile(request.resource.data, uid)
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid;
+
+      allow delete: if signedIn() && request.auth.uid == uid;
+
+      // Names and picture can change; username and createdAt can't.
+      allow update: if signedIn() && request.auth.uid == uid
+        && validProfile(request.resource.data, uid)
+        && request.resource.data.username == resource.data.username
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /usernames/{name} {
+      // Anyone can check whether a username is taken (sign-up form), but not list them.
+      allow get: if true;
+
+      // Claimed only while creating your profile, so each account gets exactly one and a
+      // taken name can't be claimed (that would be an update, which is never allowed).
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && name.matches('^[a-z0-9_]{3,20}$')
+        && !exists(/databases/$(database)/documents/profiles/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.username == name;
+
+      // Freed when its owner deletes their account.
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // ── Tournaments ──────────────────────────────────────────────────────────
+    function event(id) {
+      return /databases/$(database)/documents/events/$(id);
+    }
+    // Public tournaments are open to every signed-in golfer; private ones to their players and host.
+    function canSee(e) {
+      return e.visibility == 'public' || request.auth.uid in e.memberUids || request.auth.uid == e.hostUid;
+    }
+    function validCourse(c) {
+      return c is map
+        && c.keys().hasOnly(['name', 'city', 'tee', 'rating', 'slope', 'par', 'hcp', 'yards', 'sourceId'])
+        && c.name is string && c.name.size() > 0 && c.name.size() <= 100
+        && c.city is string && c.city.size() <= 100
+        && c.tee is string && c.tee.size() <= 40
+        && (c.rating == null || (c.rating is number && c.rating > 20 && c.rating < 90))
+        && (c.slope == null || (c.slope is int && c.slope >= 55 && c.slope <= 155))
+        && c.par is list && (c.par.size() == 9 || c.par.size() == 18)
+        && c.hcp is list && c.hcp.size() == c.par.size()
+        && (c.yards == null || (c.yards is list && c.yards.size() == c.par.size()));
+    }
+    function validEvent(d) {
+      return d.keys().hasOnly(['name', 'hostUid', 'visibility', 'accessCode', 'maxPlayers', 'startsAt', 'format',
+                                'handicaps', 'course', 'memberUids', 'groups', 'scorers', 'status', 'createdAt', 'lastJoin',
+                                'opts', 'ryder', 'shared'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.maxPlayers is int && d.maxPlayers >= 2 && d.maxPlayers <= 144
+        && d.memberUids is list && d.memberUids.size() <= d.maxPlayers
+        && d.startsAt is timestamp
+        && d.format in ['stroke', 'stableford', 'match', 'bestball', 'scramble', 'skins', 'ryder']
+        && (d.format != 'skins' || d.maxPlayers <= 4)
+        && d.get('opts', {}) is map
+        && (d.get('ryder', null) == null || d.ryder is map)
+        && d.get('shared', {}) is map && d.get('shared', {}).size() <= 200
+        && d.handicaps is bool
+        && validCourse(d.course)
+        && d.groups is list && d.groups.size() <= 72
+        && d.scorers is map
+        && d.status in ['open', 'live', 'done'];
+    }
+
+    match /events/{eventId} {
+      allow read: if verified() && canSee(resource.data);
+
+      // Anyone verified can host. The host may or may not play. A private tournament claims its code in the same write.
+      allow create: if verified()
+        && validEvent(request.resource.data)
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.memberUids in [[], [request.auth.uid]]
+        && request.resource.data.groups == [] && request.resource.data.scorers == {}
+        && request.resource.data.get('shared', {}) == {}
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && ((request.resource.data.visibility == 'public' && request.resource.data.accessCode == null)
+            || (request.resource.data.visibility == 'private'
+                && request.resource.data.accessCode is string
+                && request.resource.data.accessCode.matches('^[A-HJKMNP-Z2-9]{8}$')
+                && getAfter(/databases/$(database)/documents/eventCodes/$(request.resource.data.accessCode)).data.eventId == eventId));
+
+      // The host changes anything except who hosts it, who can see it and when it was made.
+      allow update: if verified()
+        && request.auth.uid == resource.data.hostUid
+        && validEvent(request.resource.data)
+        && !changed().hasAny(['hostUid', 'visibility', 'accessCode', 'createdAt', 'lastJoin']);
+
+      // Join: add only yourself while there's room and it isn't final. Private tournaments need
+      // the access code, typed by you (lastJoin.uid must be you).
+      allow update: if verified()
+        && resource.data.status != 'done'
+        && !(request.auth.uid in resource.data.memberUids)
+        && resource.data.memberUids.size() < resource.data.maxPlayers
+        && request.resource.data.memberUids == resource.data.memberUids.concat([request.auth.uid])
+        && (resource.data.visibility == 'public'
+              ? changed().hasOnly(['memberUids'])
+              : changed().hasOnly(['memberUids', 'lastJoin'])
+                && request.resource.data.lastJoin == { 'uid': request.auth.uid, 'code': resource.data.accessCode });
+
+      // Leave before the round starts.
+      allow update: if verified()
+        && resource.data.status == 'open'
+        && request.auth.uid in resource.data.memberUids
+        && changed().hasOnly(['memberUids'])
+        && request.resource.data.memberUids == resource.data.memberUids.removeAll([request.auth.uid]);
+
+      allow delete: if verified() && request.auth.uid == resource.data.hostUid;
+
+      // A card's strokes: one entry per hole, 0 = not played yet. A golfer's card is written by
+      // the golfer, the host, or the golfer's group scorer (who can't change the handicap index).
+      // A shared card (scramble team, Ryder Cup ball) by the golfers listed for it, index null.
+      // Golfers and scorers enter scores only while the round is live; the host any time.
+      function validCard(d, e) {
+        return d.keys().hasOnly(['index', 'strokes', 'updatedBy', 'updatedAt'])
+          && (d.index == null || (d.index is number && d.index >= -10 && d.index <= 54))
+          && d.strokes is list && d.strokes.size() == e.course.par.size()
+          && d.updatedBy == request.auth.uid
+          && d.updatedAt == request.time;
+      }
+      match /cards/{uid} {
+        allow read: if verified() && canSee(get(event(eventId)).data);
+        allow create, update: if verified()
+          && uid in get(event(eventId)).data.memberUids
+          && validCard(request.resource.data, get(event(eventId)).data)
+          && (request.auth.uid == get(event(eventId)).data.hostUid
+              || (get(event(eventId)).data.status == 'live'
+                  && (request.auth.uid == uid
+                      || (get(event(eventId)).data.scorers.get(uid, '') == request.auth.uid
+                          && request.resource.data.index == (resource == null ? null : resource.data.index)))));
+        allow create, update: if verified()
+          && get(event(eventId)).data.get('shared', {}).get(uid, null) is list
+          && validCard(request.resource.data, get(event(eventId)).data)
+          && request.resource.data.index == null
+          && (request.auth.uid == get(event(eventId)).data.hostUid
+              || (get(event(eventId)).data.status == 'live'
+                  && request.auth.uid in get(event(eventId)).data.shared[uid]));
+        allow delete: if verified() && request.auth.uid == get(event(eventId)).data.hostUid;
+      }
+    }
+
+    match /eventCodes/{code} {
+      // Look up one code (can't be listed).
+      allow get: if verified();
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['eventId'])
+        && getAfter(event(request.resource.data.eventId)).data.hostUid == request.auth.uid
+        && getAfter(event(request.resource.data.eventId)).data.accessCode == code;
+      allow delete: if verified() && get(event(resource.data.eventId)).data.hostUid == request.auth.uid;
+    }
   }
 }
