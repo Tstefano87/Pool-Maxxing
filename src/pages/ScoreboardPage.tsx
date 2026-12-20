@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useMediaQuery } from '@mui/material';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { Loading } from '../components/guards';
 import { useEvent, useProfiles } from '../scoreboard/hooks';
@@ -7,8 +8,8 @@ import { pts, ryderPoints, SESSION_KINDS, skins, teamBoard, teamMatches } from '
 import { strokeShape } from '../scoreboard/Leaderboard';
 import { cardLine, FORMATS, leaderboard, matches, rank, toPar, type Card } from '../scoreboard/scoring';
 
-// Full-screen leaderboard for a TV: no app frame or controls. Sizes are in vh so it fills any
-// screen. A field longer than one screen pages through on its own. Double-click for full screen.
+// Full-screen leaderboard for a TV: no app frame or controls. Sizes are in vmin (vh on a TV) so it fills any
+// screen, and a phone held upright still fits. A field longer than one screen pages through on its own. Double-click for full screen.
 const ROWS = 8;
 const MATCHES = 8;
 const STEP_MS = 5_000; // each set of holes shows this long; a page shows all its sets
@@ -71,11 +72,11 @@ export default function ScoreboardPage() {
   const names = useProfiles(e ? e.memberUids : []);
   useWakeLock();
   if (e === undefined) return <Loading label="Loading the scoreboard…" />;
-  if (!e) return <div className="flex h-dvh items-center justify-center bg-bg text-[3vh] text-gray-l">This tournament isn't available. It may be private or deleted.</div>;
+  if (!e) return <div className="flex h-dvh items-center justify-center bg-bg text-[3vmin] text-gray-l">This tournament isn't available. It may be private or deleted.</div>;
   return (
     <>
       <ScoreboardView e={e} cards={cards} name={names.name} />
-      <p aria-live="polite" className={'pointer-events-none fixed top-[4vh] left-1/2 -translate-x-1/2 rounded-full bg-black/75 px-[2vw] py-[1vh] text-[2.2vh] text-white transition-opacity duration-500 ' + (hint ? 'opacity-100' : 'opacity-0')}>
+      <p aria-live="polite" className={'pointer-events-none fixed top-[4vmin] left-1/2 -translate-x-1/2 rounded-full bg-black/75 px-[2vw] py-[1vmin] text-[max(2.2vmin,11px)] text-white transition-opacity duration-500 ' + (hint ? 'opacity-100' : 'opacity-0')}>
         Press <kbd className="rounded border border-white/40 px-[0.5vw] font-sans">Esc</kbd> to exit full screen
       </p>
     </>
@@ -149,8 +150,10 @@ export function ScoreboardView({ e, cards, name }: { e: Ev; cards: Record<string
   const screens = screensFor(e, cards, name);
   const count = screens.length;
   const holes = e.course.par.length;
-  const per = holes <= 9 ? holes : HOLE_SET;
-  const sets = Math.ceil(holes / per);
+  // A phone held upright has no room for hole columns: it shows the standings only.
+  const portrait = useMediaQuery('(orientation: portrait)');
+  const per = portrait ? 0 : holes <= 9 ? holes : HOLE_SET;
+  const sets = per ? Math.ceil(holes / per) : 1;
   // One clock drives both: the hole sets flip every step, and the page turns after its last set.
   const steps = count * sets;
   useEffect(() => {
@@ -169,44 +172,44 @@ export function ScoreboardView({ e, cards, name }: { e: Ev; cards: Record<string
 
   return (
     <div className="flex h-dvh cursor-none flex-col overflow-hidden bg-bg text-cream select-none" onDoubleClick={fullScreen}>
-      <header className="flex h-[13vh] shrink-0 items-center gap-[2vw] bg-green px-[2.5vw] text-white">
-        <img src="/logo-on-dark.png" alt="" className="h-[8vh] w-auto" />
+      <header className="flex h-[13vmin] shrink-0 items-center gap-[2vw] bg-green px-[2.5vw] text-white">
+        <img src="/logo-on-dark.png" alt="" className="h-[8vmin] w-auto" />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate font-display text-[5.5vh] leading-none">{e.name}</h1>
-          <p className="mt-[0.8vh] truncate text-[2.2vh] text-white/75">
+          <h1 className="truncate font-display text-[5.5vmin] leading-none">{e.name}</h1>
+          <p className="mt-[0.8vmin] truncate text-[max(2.2vmin,11px)] text-white/75">
             {[c.name + (c.tee ? ', ' + c.tee + ' tees' : ''), FORMATS[e.format].label + (e.handicaps ? ' (net)' : ''), 'Par ' + c.par.reduce((a, b) => a + b, 0)].join('  ·  ')}
           </p>
         </div>
         <div className="text-right">
-          <p className={'text-[2.6vh] font-semibold ' + (e.status === 'live' ? 'text-yellow' : 'text-white/80')}>
+          <p className={'text-[max(2.6vmin,11px)] font-semibold ' + (e.status === 'live' ? 'text-yellow' : 'text-white/80')}>
             {e.status === 'live' ? '● Live' : e.status === 'done' ? 'Final' : 'Starts ' + e.startsAt.toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
           </p>
-          <p className="text-[2.2vh] tabular-nums text-white/70">{now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</p>
+          <p className="text-[max(2.2vmin,11px)] tabular-nums text-white/70">{now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</p>
         </div>
       </header>
 
       {cup && e.ryder && (
-        <div className="grid h-[14vh] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-line">
+        <div className="grid h-[14vmin] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-line">
           {([0, 1] as const).map((k) => (
             <div key={k} className={'flex h-full items-center gap-[2vw] px-[3vw] text-white ' + (k ? 'order-3 flex-row-reverse' : '')} style={{ background: TEAM_COLORS[k] }}>
-              <span className="min-w-0 flex-1 truncate font-display text-[5vh]" style={{ textAlign: k ? 'right' : 'left' }}>{e.ryder!.teams[k]}</span>
-              <span className="font-display text-[9vh] leading-none tabular-nums">{pts(cup.points[k])}</span>
+              <span className="min-w-0 flex-1 truncate font-display text-[5vmin]" style={{ textAlign: k ? 'right' : 'left' }}>{e.ryder!.teams[k]}</span>
+              <span className="font-display text-[9vmin] leading-none tabular-nums">{pts(cup.points[k])}</span>
             </div>
           ))}
-          <div className="order-2 px-[2vw] text-center text-[2.2vh] text-gray-l">
+          <div className="order-2 px-[2vw] text-center text-[max(2.2vmin,11px)] text-gray-l">
             <p>{pts(cup.toWin)} to win</p>
             {(cup.projected[0] !== cup.points[0] || cup.projected[1] !== cup.points[1]) && <p className="tabular-nums">Projected {pts(cup.projected[0])}–{pts(cup.projected[1])}</p>}
           </div>
         </div>
       )}
 
-      <main className="min-h-0 flex-1 px-[2vw] pt-[1.5vh]">
-        {screen.kind === 'empty' && <p className="pt-[20vh] text-center text-[4vh] text-gray-l">{screen.text}</p>}
-        {screen.kind === 'table' && <Table e={e} s={screen} from={from} to={Math.min(holes, from + per)} />}
+      <main className="min-h-0 flex-1 px-[2vw] pt-[1.5vmin]">
+        {screen.kind === 'empty' && <p className="pt-[20vmin] text-center text-[4vmin] text-gray-l">{screen.text}</p>}
+        {screen.kind === 'table' && <Table e={e} s={screen} from={from} to={from + per} />}
         {screen.kind === 'versus' && <VersusList items={screen.items} ryder={!!cup} />}
       </main>
 
-      <footer className="flex h-[4vh] shrink-0 items-center justify-between px-[2vw] text-[1.8vh] text-gray-l">
+      <footer className="flex h-[4vmin] shrink-0 items-center justify-between px-[2vw] text-[max(1.8vmin,11px)] text-gray-l">
         <span>Scores update live as golfers enter them</span>
         <span className="tabular-nums">
           {[screen.kind === 'table' && sets > 1 && `Holes ${from + 1}–${Math.min(holes, from + per)}`, count > 1 && `Page ${page + 1} of ${count}`].filter(Boolean).join('  ·  ')}
@@ -218,6 +221,7 @@ export function ScoreboardView({ e, cards, name }: { e: Ev; cards: Record<string
 
 function Table({ e, s, from, to }: { e: Ev; s: Extract<Screen, { kind: 'table' }>; from: number; to: number }) {
   const c = e.course;
+  const holes = to > from;
   const shown = c.par.slice(from, to).map((p, k) => ({ i: from + k, par: p * s.parTimes }));
   const turn = (i: number) => (c.par.length === 18 && i === 9 && i !== from ? ' border-l border-line' : '');
   const team = s.rows.some((r) => r.sub);
@@ -228,17 +232,17 @@ function Table({ e, s, from, to }: { e: Ev; s: Extract<Screen, { kind: 'table' }
   const flip = 'motion-safe:animate-[hole-flip_450ms_ease-out_both] ';
   const delay = (row: number) => ({ animationDelay: row * 60 + 'ms' });
   return (
-    <table className="w-full table-fixed tabular-nums [&_td]:py-0" style={{ fontSize: 2.6 * z + 'vh' }}>
+    <table className="w-full table-fixed tabular-nums [&_td]:py-0" style={{ fontSize: 2.6 * z + 'vmin' }}>
       <colgroup>
-        <col className="w-[5vw]" />
-        <col className="w-[24vw]" />
-        <col className="w-[8vw]" />
-        <col className="w-[6vw]" />
+        <col className={holes ? 'w-[5vw]' : 'w-[12%]'} />
+        <col className={holes ? 'w-[24vw]' : ''} />
+        <col className={holes ? 'w-[8vw]' : 'w-[17%]'} />
+        <col className={holes ? 'w-[6vw]' : 'w-[14%]'} />
         {shown.map(({ i }) => <col key={i} />)}
-        <col className="w-[7vw]" />
+        <col className={holes ? 'w-[7vw]' : 'w-[16%]'} />
       </colgroup>
       <thead>
-        <tr className="text-[0.75em] text-gray-l [&>th]:px-[0.3vw] [&>th]:py-0 [&>th]:text-[1em] [&>th]:font-medium" style={{ height: 6 * z + 'vh' }}>
+        <tr className="text-[0.75em] text-gray-l [&>th]:px-[0.3vw] [&>th]:py-0 [&>th]:text-[1em] [&>th]:font-medium" style={{ height: 6 / 2.6 + 'em' }}>
           <th className="text-left">Pos</th>
           <th className="text-left">{s.nameLabel}</th>
           <th className="text-center">{s.scoreLabel}</th>
@@ -256,7 +260,7 @@ function Table({ e, s, from, to }: { e: Ev; s: Extract<Screen, { kind: 'table' }
       </thead>
       <tbody>
         {s.rows.map((r, k) => (
-          <tr key={r.key} className={'border-t border-line ' + (k % 2 ? 'bg-tint' : '')} style={{ height: rowH * z + 'vh' }}>
+          <tr key={r.key} className={'border-t border-line ' + (k % 2 ? 'bg-tint' : '')} style={{ height: rowH / 2.6 + 'em' }}>
             <td className="text-gray-l">{r.pos}</td>
             <td className="pr-[1vw]">
               <span className="block truncate font-semibold">{r.name}</span>
@@ -269,7 +273,7 @@ function Table({ e, s, from, to }: { e: Ev; s: Extract<Screen, { kind: 'table' }
               return (
                 <td key={i} className={'px-[0.3vw] text-center' + turn(i)}>
                   {v != null && (
-                    <span style={delay(k + 1)} className={flip + 'inline-flex size-[1.6em] items-center justify-center ' + (r.won?.[i] ? 'rounded-[0.6vh] bg-gold font-bold text-white' : strokeShape(v, par))}>{v}</span>
+                    <span style={delay(k + 1)} className={flip + 'inline-flex size-[1.6em] items-center justify-center ' + (r.won?.[i] ? 'rounded-[0.6vmin] bg-gold font-bold text-white' : strokeShape(v, par))}>{v}</span>
                   )}
                 </td>
               );
@@ -285,16 +289,16 @@ function Table({ e, s, from, to }: { e: Ev; s: Extract<Screen, { kind: 'table' }
 function VersusList({ items, ryder }: { items: Versus[]; ryder: boolean }) {
   const lead = (up: number) => (up > 0 ? 0 : up < 0 ? 1 : null);
   return (
-    <div className="grid grid-cols-2 gap-[1.6vh] pt-[0.5vh]">
+    <div className="grid grid-cols-2 gap-[1.6vmin] portrait:grid-cols-1 pt-[0.5vmin]">
       {items.map((m) => {
         const k = lead(m.up);
         const badge = ryder && k != null ? { background: TEAM_COLORS[k], color: '#fff' } : undefined;
         return (
-          <div key={m.key} className={'flex flex-col justify-center rounded-[1vh] border border-line bg-bg2 px-[2vw] ' + (ryder ? 'h-[13vh]' : 'h-[17vh]')}>
-            {m.title && <p className="mb-[0.6vh] truncate text-[1.8vh] text-gray-l">{m.title}</p>}
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-[1.5vw] text-[3vh]">
+          <div key={m.key} className={'flex flex-col justify-center rounded-[1vmin] border border-line bg-bg2 px-[2vw] ' + (ryder ? 'h-[13vmin]' : 'h-[17vmin]')}>
+            {m.title && <p className="mb-[0.6vmin] truncate text-[max(1.8vmin,11px)] text-gray-l">{m.title}</p>}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-[1.5vw] text-[max(3vmin,15px)]">
               <span className={'truncate ' + (m.up > 0 ? 'font-bold' : 'text-gray-l')}>{m.a}</span>
-              <span style={badge} className={'rounded-[0.8vh] px-[1.5vw] py-[0.8vh] text-center text-[2.8vh] font-bold tabular-nums ' + (badge ? '' : m.done ? 'bg-green text-white' : 'bg-bg3')}>{m.label}</span>
+              <span style={badge} className={'rounded-[0.8vmin] px-[1.5vw] py-[0.8vmin] text-center text-[max(2.8vmin,14px)] font-bold tabular-nums ' + (badge ? '' : m.done ? 'bg-green text-white' : 'bg-bg3')}>{m.label}</span>
               <span className={'truncate text-right ' + (m.up < 0 ? 'font-bold' : 'text-gray-l')}>{m.b}</span>
             </div>
           </div>
