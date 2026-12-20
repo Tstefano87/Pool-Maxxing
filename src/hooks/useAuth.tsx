@@ -25,7 +25,7 @@ import { createProfile, deleteProfileData, isUsernameAvailable, PROFILES, update
 import { leaveEvent, listMine } from '../scoreboard/events';
 
 // Gates, in order:
-//   signedOut    → no Firebase user
+//   signedOut    → no Firebase user, or an anonymous one (a TV showing a leaderboard, see TvPage)
 //   unverified   → email/password account whose email link hasn't been clicked yet
 //   needsProfile → no profile yet (Google sign-ins)
 //   ready        → session available
@@ -214,7 +214,7 @@ export function useAuth() {
 
   const status: AuthStatus = !authReady
     ? 'loading'
-    : !fbUser
+    : !fbUser || fbUser.isAnonymous
       ? 'signedOut'
       : !fbUser.emailVerified
         ? 'unverified'

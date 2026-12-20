@@ -8,6 +8,7 @@ rules_version = '2';
 // events/{eventId}/cards/{id}  a scorecard, entered live during the round: a golfer's (id = uid),
 //                              or a scramble team's or Ryder Cup ball's (ids listed in the event's `shared`)
 // eventCodes/{code}            { eventId }: finds a private tournament from its access code
+// screens/{code}               { eventId }: a TV code; screens/{code}/viewers/{uid} the devices showing it
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -51,8 +52,9 @@ service cloud.firestore {
     }
 
     match /profiles/{uid} {
-      // One at a time by uid (no listing, so nobody can download everyone's); always your own.
-      allow get: if verified() || (signedIn() && request.auth.uid == uid);
+      // One at a time by uid (no listing, so nobody can download everyone's). Any signed-in device,
+      // a TV showing a leaderboard included, so it can show golfers' names.
+      allow get: if signedIn();
 
       // Created once, together with its username claim (same batch).
       allow create: if signedIn() && request.auth.uid == uid
@@ -94,6 +96,12 @@ service cloud.firestore {
     function canSee(e) {
       return e.visibility == 'public' || request.auth.uid in e.memberUids || request.auth.uid == e.hostUid;
     }
+    // A TV (any signed-in device, usually anonymous) that entered the tournament's current TV code.
+    // A new code cuts off TVs on the old one, because the path to them changes.
+    function onScreen(e) {
+      return signedIn() && e.get('screenCode', null) is string
+        && exists(/databases/$(database)/documents/screens/$(e.screenCode)/viewers/$(request.auth.uid));
+    }
     function validCourse(c) {
       return c is map
         && c.keys().hasOnly(['name', 'city', 'tee', 'rating', 'slope', 'par', 'hcp', 'yards', 'sourceId'])
@@ -109,7 +117,7 @@ service cloud.firestore {
     function validEvent(d) {
       return d.keys().hasOnly(['name', 'hostUid', 'visibility', 'accessCode', 'maxPlayers', 'startsAt', 'format',
                                 'handicaps', 'course', 'memberUids', 'groups', 'scorers', 'status', 'createdAt', 'lastJoin',
-                                'opts', 'ryder', 'shared'])
+                                'opts', 'ryder', 'shared', 'screenCode'])
         && d.name is string && d.name.size() > 0 && d.name.size() <= 80
         && d.maxPlayers is int && d.maxPlayers >= 2 && d.maxPlayers <= 144
         && d.memberUids is list && d.memberUids.size() <= d.maxPlayers
@@ -120,6 +128,7 @@ service cloud.firestore {
         && (d.get('ryder', null) == null || d.ryder is map)
         && d.get('shared', {}) is map && d.get('shared', {}).size() <= 200
         && d.handicaps is bool
+        && (d.get('screenCode', null) == null || (d.screenCode is string && d.screenCode.matches('^[A-HJKMNP-Z]{5}$')))
         && validCourse(d.course)
         && d.groups is list && d.groups.size() <= 72
         && d.scorers is map
@@ -128,6 +137,7 @@ service cloud.firestore {
 
     match /events/{eventId} {
       allow read: if verified() && canSee(resource.data);
+      allow get: if onScreen(resource.data);
 
       // Anyone verified can host. The host may or may not play. A private tournament claims its code in the same write.
       allow create: if verified()
@@ -136,6 +146,7 @@ service cloud.firestore {
         && request.resource.data.memberUids in [[], [request.auth.uid]]
         && request.resource.data.groups == [] && request.resource.data.scorers == {}
         && request.resource.data.get('shared', {}) == {}
+        && request.resource.data.get('screenCode', null) == null
         && request.resource.data.status == 'open'
         && request.resource.data.createdAt == request.time
         && ((request.resource.data.visibility == 'public' && request.resource.data.accessCode == null)
@@ -184,6 +195,7 @@ service cloud.firestore {
       }
       match /cards/{uid} {
         allow read: if verified() && canSee(get(event(eventId)).data);
+        allow read: if onScreen(get(event(eventId)).data);
         allow create, update: if verified()
           && uid in get(event(eventId)).data.memberUids
           && validCard(request.resource.data, get(event(eventId)).data)
@@ -211,6 +223,25 @@ service cloud.firestore {
         && getAfter(event(request.resource.data.eventId)).data.hostUid == request.auth.uid
         && getAfter(event(request.resource.data.eventId)).data.accessCode == code;
       allow delete: if verified() && get(event(resource.data.eventId)).data.hostUid == request.auth.uid;
+    }
+
+    match /screens/{code} {
+      // A TV looks up the code it was given (codes can't be listed).
+      allow get: if signedIn();
+      // The host claims a code in the same write that sets it on the tournament (a taken code would be an update: refused).
+      allow create: if verified()
+        && request.resource.data.keys().hasOnly(['eventId'])
+        && getAfter(event(request.resource.data.eventId)).data.hostUid == request.auth.uid
+        && getAfter(event(request.resource.data.eventId)).data.get('screenCode', null) == code;
+      allow delete: if verified() && get(event(resource.data.eventId)).data.hostUid == request.auth.uid;
+
+      // A device signs itself up to show the board, and only for a code that exists.
+      match /viewers/{uid} {
+        allow create, update: if signedIn() && request.auth.uid == uid
+          && exists(/databases/$(database)/documents/screens/$(code))
+          && request.resource.data.keys().hasOnly(['at'])
+          && request.resource.data.at == request.time;
+      }
     }
   }
 }

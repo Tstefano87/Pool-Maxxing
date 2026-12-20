@@ -11,6 +11,7 @@ import { Leaderboard } from '../scoreboard/Leaderboard';
 import { Manage } from '../scoreboard/Manage';
 import { ScoreEntry, scorableUids } from '../scoreboard/ScoreEntry';
 import { FORMATS } from '../scoreboard/scoring';
+import { TvCode } from '../scoreboard/TvCode';
 import { StatusChip, when } from './TournamentsPage';
 
 export default function TournamentPage() {
@@ -84,6 +85,7 @@ export default function TournamentPage() {
             >
               Scoreboard mode
             </Button>
+            <TvCode e={e} isHost={isHost} />
             {join}
           </span>
         }

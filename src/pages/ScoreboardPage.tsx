@@ -67,12 +67,17 @@ function useExitOnEsc(exitTo: string | undefined) {
 
 export default function ScoreboardPage() {
   const { id } = useParams();
-  const hint = useExitOnEsc((useLocation().state as ScoreboardState | null)?.exitTo);
+  return <LiveBoard id={id} exitTo={(useLocation().state as ScoreboardState | null)?.exitTo} />;
+}
+
+/** One tournament's live board, full screen. `missing` is what to say if it can't be read. */
+export function LiveBoard({ id, exitTo, missing = "This tournament isn't available. It may be private or deleted." }: { id: string | undefined; exitTo?: string; missing?: string }) {
+  const hint = useExitOnEsc(exitTo);
   const { event: e, cards } = useEvent(id);
   const names = useProfiles(e ? e.memberUids : []);
   useWakeLock();
   if (e === undefined) return <Loading label="Loading the scoreboard…" />;
-  if (!e) return <div className="flex h-dvh items-center justify-center bg-bg text-[3vmin] text-gray-l">This tournament isn't available. It may be private or deleted.</div>;
+  if (!e) return <div className="flex h-dvh items-center justify-center bg-bg text-[3vmin] px-[4vw] text-center text-gray-l">{missing}</div>;
   return (
     <>
       <ScoreboardView e={e} cards={cards} name={names.name} />
