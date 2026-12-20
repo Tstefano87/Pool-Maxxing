@@ -210,8 +210,11 @@ function Table({ e, s }: { e: Ev; s: Extract<Screen, { kind: 'table' }> }) {
   const n = c.par.length;
   const cell = 'px-[0.3vw] text-center';
   const team = s.rows.some((r) => r.sub);
+  // Sizes are in em off one font size, scaled so the rows fill the ~78vh under the header: big with a few rows, a bit smaller on a full page.
+  const rowH = team ? 7.5 : 6.3;
+  const z = Math.min(1.6, 78 / (5 + s.rows.length * rowH));
   return (
-    <table className="w-full table-fixed text-[2.6vh] tabular-nums">
+    <table className="w-full table-fixed tabular-nums [&_td]:py-0" style={{ fontSize: 2.6 * z + 'vh' }}>
       <colgroup>
         <col className="w-[5vw]" />
         <col className="w-[20vw]" />
@@ -221,7 +224,7 @@ function Table({ e, s }: { e: Ev; s: Extract<Screen, { kind: 'table' }> }) {
         <col className="w-[5vw]" />
       </colgroup>
       <thead>
-        <tr className="h-[5vh] text-[2.2vh] text-gray-l">
+        <tr className="text-[0.85em] text-gray-l [&>th]:px-[0.3vw] [&>th]:py-0 [&>th]:text-[1em]" style={{ height: 5 * z + 'vh' }}>
           <th className="text-left font-medium">Pos</th>
           <th className="text-left font-medium">{s.nameLabel}</th>
           <th className="text-center font-medium">{s.scoreLabel}</th>
@@ -229,7 +232,7 @@ function Table({ e, s }: { e: Ev; s: Extract<Screen, { kind: 'table' }> }) {
           {c.par.map((p, i) => (
             <th key={i} className={cell + ' font-medium ' + (n === 18 && i === 9 ? 'border-l border-line' : '')}>
               <span className="block">{i + 1}</span>
-              <span className="block text-[1.7vh] text-gray">{p * s.parTimes}</span>
+              <span className="block text-[0.75em] text-gray">{p * s.parTimes}</span>
             </th>
           ))}
           <th className="text-center font-medium">Tot</th>
@@ -237,20 +240,20 @@ function Table({ e, s }: { e: Ev; s: Extract<Screen, { kind: 'table' }> }) {
       </thead>
       <tbody>
         {s.rows.map((r, k) => (
-          <tr key={r.key} className={(team ? 'h-[7.5vh] ' : 'h-[6.3vh] ') + 'border-t border-line ' + (k % 2 ? 'bg-tint' : '')}>
+          <tr key={r.key} className={'border-t border-line ' + (k % 2 ? 'bg-tint' : '')} style={{ height: rowH * z + 'vh' }}>
             <td className="text-gray-l">{r.pos}</td>
-            <td className="truncate pr-[1vw]">
+            <td className="pr-[1vw]">
               <span className="block truncate font-semibold">{r.name}</span>
-              {r.sub && <span className="block truncate text-[1.8vh] text-gray-l">{r.sub}</span>}
+              {r.sub && <span className="line-clamp-2 text-[0.7em] leading-snug text-gray-l">{r.sub}</span>}
             </td>
-            <td className={'text-center text-[3.2vh] font-bold ' + (r.under ? 'text-up' : '')}>{r.score}</td>
+            <td className={'text-center text-[1.25em] font-bold ' + (r.under ? 'text-up' : '')}>{r.score}</td>
             <td className="text-center text-gray-l">{r.thru}</td>
             {c.par.map((p, i) => {
               const v = r.holes[i];
               return (
                 <td key={i} className={cell + (n === 18 && i === 9 ? ' border-l border-line' : '')}>
                   {v != null && (
-                    <span className={'inline-flex h-[4vh] w-[4vh] items-center justify-center ' + (r.won?.[i] ? 'rounded-[0.6vh] bg-gold font-bold text-white' : strokeShape(v, p * s.parTimes))}>{v}</span>
+                    <span className={'inline-flex size-[min(1.55em,2.5vw)] items-center justify-center text-[min(1em,1.9vw)] ' + (r.won?.[i] ? 'rounded-[0.6vh] bg-gold font-bold text-white' : strokeShape(v, p * s.parTimes))}>{v}</span>
                   )}
                 </td>
               );
