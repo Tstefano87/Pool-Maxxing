@@ -32,7 +32,11 @@ export function useEvent(id: string | undefined) {
 // Profiles are read one at a time (they can't be listed); keep each for the session.
 const cache = new Map<string, Promise<Profile | null>>();
 const loadProfile = (uid: string) => {
-  if (!cache.has(uid)) cache.set(uid, getDoc(doc(db, PROFILES, uid)).then((s) => (s.exists() ? (s.data() as Profile) : null), () => null));
+  if (!cache.has(uid))
+    cache.set(uid, getDoc(doc(db, PROFILES, uid)).then((s) => (s.exists() ? (s.data() as Profile) : null), () => {
+      cache.delete(uid); // couldn't read it (no signal?): try again next time
+      return null;
+    }));
   return cache.get(uid)!;
 };
 

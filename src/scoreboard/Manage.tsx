@@ -5,7 +5,7 @@ import ContentCopyRounded from '@mui/icons-material/ContentCopyRounded';
 import PersonRemoveRounded from '@mui/icons-material/PersonRemoveRounded';
 import { authMessage } from '../hooks/useAuth';
 import { CourseEditor, courseProblem } from './CourseEditor';
-import { deleteEvent, MAX_PLAYERS, updateEvent, withoutGolfer, type EventDoc, type Status } from './events';
+import { deleteEvent, MAX_PLAYERS, removeGolfer, updateEvent, type EventDoc, type Status } from './events';
 import { FormatOptions, RyderSetup } from './FormatSetup';
 import { newRyder } from './formats';
 import { FORMATS, TEAM_FORMATS, type Card, type Course, type Format, type Group } from './scoring';
@@ -180,7 +180,7 @@ export function Manage({ e, cards, name }: { e: EventDoc; cards: Record<string, 
               <li key={u} className="flex items-center gap-3 py-1.5">
                 <span className="min-w-0 flex-1 truncate">{name(u)}{u === e.hostUid && <span className="ml-2 text-xs text-gray-l">host</span>}</span>
                 <Tooltip title="Remove from the tournament">
-                  <IconButton size="small" aria-label={'Remove ' + name(u)} onClick={() => run(() => updateEvent(e, withoutGolfer(e, u)), 'Removed ' + name(u) + '.')}>
+                  <IconButton size="small" aria-label={'Remove ' + name(u)} onClick={() => run(() => removeGolfer(e, u), 'Removed ' + name(u) + '.')}>
                     <PersonRemoveRounded fontSize="small" />
                   </IconButton>
                 </Tooltip>

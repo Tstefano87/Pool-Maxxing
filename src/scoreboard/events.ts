@@ -178,24 +178,24 @@ export async function leaveEvent(id: string, uid: string) {
 type Patch = Partial<Pick<EventDoc, 'name' | 'maxPlayers' | 'startsAt' | 'format' | 'handicaps' | 'course' | 'memberUids' | 'groups' | 'status' | 'opts' | 'ryder'>>;
 
 /** Host changes: settings, players, groups and Ryder Cup matches (scorers and shared cards follow them), status. */
-export async function updateEvent(e: EventDoc, patch: Patch) {
+export async function updateEvent(e: EventDoc, patch: Patch, raw: Record<string, unknown> = {}) {
   const next = { ...e, ...patch };
-  const data: Record<string, unknown> = { ...patch, shared: sharedCards(next.format, next.groups, next.ryder) };
+  const data: Record<string, unknown> = { ...patch, ...raw, shared: sharedCards(next.format, next.groups, next.ryder) };
   if (patch.startsAt) data.startsAt = Timestamp.fromDate(patch.startsAt);
   if (patch.groups) data.scorers = scorersOf(patch.groups);
   await updateDoc(doc(db, EVENTS, e.id), data);
 }
 
-/** Takes a golfer out of the tournament, its groups and its Ryder Cup teams and matches. */
-export function withoutGolfer(e: EventDoc, u: string): Patch {
+/** Takes a golfer out of the tournament, its groups and its Ryder Cup teams and matches. The golfer
+ *  list is changed in the database itself, so someone joining at the same moment isn't dropped. */
+export async function removeGolfer(e: EventDoc, u: string) {
   const drop = (xs: string[]) => xs.filter((x) => x !== u);
   const side = { ...e.ryder?.side };
   delete side[u];
-  return {
-    memberUids: drop(e.memberUids),
+  await updateEvent(e, {
     groups: e.groups.map((g) => ({ ...g, uids: drop(g.uids), scorerUid: g.scorerUid === u ? drop(g.uids)[0] ?? '' : g.scorerUid })),
     ...(e.ryder && { ryder: { ...e.ryder, side, matches: e.ryder.matches.map((m) => ({ ...m, a: drop(m.a), b: drop(m.b) })) } }),
-  };
+  }, { memberUids: arrayRemove(u) });
 }
 
 /** Host: gives the tournament a new TV code and retires the old one, so TVs on it stop updating. */

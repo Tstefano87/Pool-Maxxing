@@ -5,8 +5,8 @@ import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { authMessage } from '../hooks/useAuth';
 import { saveCard, type EventDoc } from './events';
 import { ballHandicap, kindOf, matchBalls, scrambleHandicap, SESSION_KINDS, teamCardId } from './formats';
-import { HoleGrid } from './Leaderboard';
-import { cardLine, courseHandicap, toPar, type Card } from './scoring';
+import { emptyCard, HoleGrid } from './Leaderboard';
+import { cardLine, courseHandicap, fitCard, toPar, type Card } from './scoring';
 
 /** Whose cards this account can keep: the host anyone's, others their own and their group's. */
 export function scorableUids(e: EventDoc, me: string) {
@@ -50,11 +50,11 @@ export function ScoreEntry({ e, cards, me, name }: { e: EventDoc; cards: Record<
   const [who, setWho] = useState(() => (targets.find((t) => t.id === me) ?? targets[0])?.id ?? '');
   const target = targets.find((t) => t.id === who) ?? targets[0];
   const set = target?.set;
-  const blank = (id: string): Card => ({ uid: id, index: null, strokes: Array(n).fill(0) });
-  const card: Card = cards[who] ?? blank(who);
+  const cardOf = (id: string): Card => fitCard(cards[id] ?? emptyCard(id, c), c);
+  const card = cardOf(who);
   // The handicap box edits a golfer card's own index, or yours when keeping a shared card.
   const indexOwner = target?.golfer ? who : e.memberUids.includes(me) ? me : null;
-  const ownerCard = indexOwner ? cards[indexOwner] ?? blank(indexOwner) : null;
+  const ownerCard = indexOwner ? cardOf(indexOwner) : null;
   const firstOpen = () => Math.max(0, card.strokes.findIndex((s) => !s));
   const [hole, setHole] = useState(firstOpen);
   const [err, setErr] = useState('');
@@ -73,9 +73,9 @@ export function ScoreEntry({ e, cards, me, name }: { e: EventDoc; cards: Record<
     setErr('');
     saveCard(e.id, next, me).catch((x) => setErr(authMessage(x)));
   };
-  const setStroke = (s: number) => {
+  const setStroke = (s: number, next = true) => {
     save({ ...card, strokes: card.strokes.map((v, i) => (i === hole ? s : v)) });
-    if (s && hole < n - 1) setHole(hole + 1);
+    if (next && s && hole < n - 1) setHole(hole + 1);
   };
   const canSetIndex = indexOwner === me || (isHost && !!indexOwner);
   const saveIndex = () => {
@@ -138,7 +138,7 @@ export function ScoreEntry({ e, cards, me, name }: { e: EventDoc; cards: Record<
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-3 py-2 text-sm">
           <span className="flex items-center gap-1">
             <span className="text-gray-l">Other:</span>
-            <IconButton size="small" aria-label="One more stroke" onClick={() => setStroke((card.strokes[hole] || par) + 1)}>+</IconButton>
+            <IconButton size="small" aria-label="One more stroke" onClick={() => setStroke(Math.max(card.strokes[hole], par + 3) + 1, false)}>+</IconButton>
             {card.strokes[hole] > 0 && <Button size="small" color="inherit" onClick={() => setStroke(0)}>Clear</Button>}
           </span>
           <span className="tabular-nums text-gray-l">
