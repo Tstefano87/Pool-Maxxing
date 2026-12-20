@@ -36,6 +36,7 @@
   "auth": {
     "providers": {
       "emailPassword": true,
+      "anonymous": true,
       "googleSignIn": {
         "oAuthBrandDisplayName": "Pool Maxxing",
         "supportEmail": "tstefano87@gmail.com"
