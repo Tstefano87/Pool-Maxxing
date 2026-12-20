@@ -1,18 +1,12 @@
 rules_version = '2';
 
-// golfpool/state, golfpool/scores   the classic pool (read: its members; write: admins)
-// classicMembers/{lowercase email}  who is in the classic pool (managed by admins)
-// admins/{lowercase email}          who counts as an admin
-// profiles/{uid}                    each account's name, username and picture link (no email)
-// emailUids/{lowercase email}       { uid }: each account's own link, to find classic teams' profiles
-// usernames/{username}              { uid }: makes usernames unique
-// pools/{poolId}                    pools any user can host (up to 5 at once) and join
-// hosts/{uid}                       { active }: how many pools this user is hosting
-// poolCodes/{code}                  { poolId }: finds a private pool from its access code
-// poolDrafts/{poolId}               a hosted pool's draft: order, field and picks
-// events/{eventId}                  a tournament's field and live scores, shared by its pools
-// tournaments/{id}                   the PGA TOUR schedule: name, dates, logo, ESPN event id
-// poolHistory/{poolId}               a finished pool's final standings, saved when its host closes it
+// profiles/{uid}               each account's name, username and picture link (no email)
+// usernames/{username}         { uid }: makes usernames unique
+// emailUids/{lowercase email}  { uid }: older accounts' email link, deleted with the account
+// admins/{lowercase email}     who counts as an admin
+// events/{eventId}             a tournament: course, format, players, groups and status
+// events/{eventId}/cards/{uid} one golfer's scorecard, entered live during the round
+// eventCodes/{code}            { eventId }: finds a private tournament from its access code
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -25,19 +19,8 @@ service cloud.firestore {
       return verified()
         && exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()));
     }
-
-    function classicMember() {
-      return verified()
-        && exists(/databases/$(database)/documents/classicMembers/$(request.auth.token.email.lower()));
-    }
-
-    match /golfpool/{docId} {
-      allow read: if classicMember() || isAdmin();
-      allow write: if isAdmin();
-    }
-
-    match /classicMembers/{email} {
-      allow read, write: if isAdmin();
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
     }
 
     // Look up one exact email's account (can't be listed). Each account writes only its own.
@@ -102,289 +85,117 @@ service cloud.firestore {
       allow delete: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
-    // ── Pools anyone can host ────────────────────────────────────────────────
-    function pool(id) {
-      return /databases/$(database)/documents/pools/$(id);
+    // ── Tournaments ──────────────────────────────────────────────────────────
+    function event(id) {
+      return /databases/$(database)/documents/events/$(id);
     }
-    function host(uid) {
-      return /databases/$(database)/documents/hosts/$(uid);
+    // Public tournaments are open to every signed-in golfer; private ones to their players and host.
+    function canSee(e) {
+      return e.visibility == 'public' || request.auth.uid in e.memberUids || request.auth.uid == e.hostUid;
     }
-    function activeBefore(uid) {
-      return exists(host(uid)) ? get(host(uid)).data.active : 0;
+    function validCourse(c) {
+      return c is map
+        && c.keys().hasOnly(['name', 'city', 'tee', 'rating', 'slope', 'par', 'hcp', 'yards', 'sourceId'])
+        && c.name is string && c.name.size() > 0 && c.name.size() <= 100
+        && c.city is string && c.city.size() <= 100
+        && c.tee is string && c.tee.size() <= 40
+        && (c.rating == null || (c.rating is number && c.rating > 20 && c.rating < 90))
+        && (c.slope == null || (c.slope is int && c.slope >= 55 && c.slope <= 155))
+        && c.par is list && (c.par.size() == 9 || c.par.size() == 18)
+        && c.hcp is list && c.hcp.size() == c.par.size()
+        && (c.yards == null || (c.yards is list && c.yards.size() == c.par.size()));
     }
-    function validScoring(s) {
-      return s is map
-        && s.keys().hasOnly(['mode', 'scoresCount', 'teamSize', 'cutPenalty', 'tiebreakers',
-                             'purse', 'madeCutPoints', 'dailyCount'])
-        && s.mode in ['stroke', 'earnings', 'projected', 'points', 'dailyBest']
-        && s.teamSize is int && s.teamSize >= 2 && s.teamSize <= 10;
-    }
-    function validNewPool(d, poolId) {
-      return d.keys().hasOnly(['name', 'hostUid', 'eventId', 'eventName', 'eventStart', 'eventStartsAt',
-                                'eventEndsAt', 'draftAt', 'joinClosesAt', 'draftType', 'draftOrder',
-                                'scoring', 'visibility', 'buyIn', 'wildCard', 'accessCode', 'memberUids', 'status', 'createdAt'])
-        && d.name is string && d.name.size() > 0 && d.name.size() <= 60
-        && d.hostUid == request.auth.uid
-        && d.memberUids == [request.auth.uid]
-        && d.status == 'open'
-        && d.createdAt == request.time
-        && d.eventId is string && d.eventName is string && d.eventStart is string
-        && d.eventStartsAt is timestamp && d.eventEndsAt is timestamp && d.eventEndsAt > d.eventStartsAt
-        && d.draftAt is timestamp && d.draftAt > request.time && d.draftAt < d.eventStartsAt
-        && d.draftType in ['snake', 'linear', 'thirdRoundReversal']
-        && d.draftOrder in ['random', 'host']
-        && validScoring(d.scoring)
-        && (!('buyIn' in d) || d.buyIn == null || (d.buyIn is number && d.buyIn > 0 && d.buyIn <= 10000))
-        && d.get('wildCard', 'none') in ['none', 'international', 'amateur', 'longshot', 'custom']
-        && ((d.visibility == 'public'
-              && d.accessCode == null
-              && d.joinClosesAt == d.draftAt - duration.value(1, 'h'))
-            || (d.visibility == 'private'
-              && d.accessCode is string && d.accessCode.matches('^[A-HJKMNP-Z2-9]{8}$')
-              && d.joinClosesAt == d.draftAt
-              && getAfter(/databases/$(database)/documents/poolCodes/$(d.accessCode)).data.poolId == poolId));
-    }
-    function changed() {
-      return request.resource.data.diff(resource.data).affectedKeys();
+    function validEvent(d) {
+      return d.keys().hasOnly(['name', 'hostUid', 'visibility', 'accessCode', 'maxPlayers', 'startsAt', 'format',
+                                'handicaps', 'course', 'memberUids', 'groups', 'scorers', 'status', 'createdAt', 'lastJoin'])
+        && d.name is string && d.name.size() > 0 && d.name.size() <= 80
+        && d.maxPlayers is int && d.maxPlayers >= 2 && d.maxPlayers <= 144
+        && d.memberUids is list && d.memberUids.size() <= d.maxPlayers
+        && d.startsAt is timestamp
+        && d.format in ['stroke', 'stableford', 'match']
+        && d.handicaps is bool
+        && validCourse(d.course)
+        && d.groups is list && d.groups.size() <= 72
+        && d.scorers is map
+        && d.status in ['open', 'live', 'done'];
     }
 
-    match /pools/{poolId} {
-      // Public pools are listed for everyone; private ones only for their members.
-      allow read: if verified()
-        && (resource.data.visibility == 'public' || request.auth.uid in resource.data.memberUids);
+    match /events/{eventId} {
+      allow read: if verified() && canSee(resource.data);
 
-      // Anyone verified can host, up to 5 open or running pools at once (counted in hosts/{uid}).
+      // Anyone verified can host. The host may or may not play. A private tournament claims its code in the same write.
       allow create: if verified()
-        && validNewPool(request.resource.data, poolId)
-        && getAfter(host(request.auth.uid)).data.active == activeBefore(request.auth.uid) + 1
-        && getAfter(host(request.auth.uid)).data.active <= 5;
+        && validEvent(request.resource.data)
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.memberUids in [[], [request.auth.uid]]
+        && request.resource.data.groups == [] && request.resource.data.scorers == {}
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && ((request.resource.data.visibility == 'public' && request.resource.data.accessCode == null)
+            || (request.resource.data.visibility == 'private'
+                && request.resource.data.accessCode is string
+                && request.resource.data.accessCode.matches('^[A-HJKMNP-Z2-9]{8}$')
+                && getAfter(/databases/$(database)/documents/eventCodes/$(request.resource.data.accessCode)).data.eventId == eventId));
 
-      // Join: add only yourself, before joining closes. Private pools need the access code,
-      // typed by you (lastJoin.uid must be you, so a code left by an earlier joiner doesn't count).
+      // The host changes anything except who hosts it, who can see it and when it was made.
       allow update: if verified()
-        && resource.data.status == 'open'
-        && request.time < resource.data.joinClosesAt
+        && request.auth.uid == resource.data.hostUid
+        && validEvent(request.resource.data)
+        && !changed().hasAny(['hostUid', 'visibility', 'accessCode', 'createdAt', 'lastJoin']);
+
+      // Join: add only yourself while there's room and it isn't final. Private tournaments need
+      // the access code, typed by you (lastJoin.uid must be you).
+      allow update: if verified()
+        && resource.data.status != 'done'
         && !(request.auth.uid in resource.data.memberUids)
-        && resource.data.memberUids.size() < 50
+        && resource.data.memberUids.size() < resource.data.maxPlayers
         && request.resource.data.memberUids == resource.data.memberUids.concat([request.auth.uid])
         && (resource.data.visibility == 'public'
               ? changed().hasOnly(['memberUids'])
               : changed().hasOnly(['memberUids', 'lastJoin'])
                 && request.resource.data.lastJoin == { 'uid': request.auth.uid, 'code': resource.data.accessCode });
 
-      // Leave: members (not the host) can drop out before the draft.
+      // Leave before the round starts.
       allow update: if verified()
         && resource.data.status == 'open'
         && request.auth.uid in resource.data.memberUids
-        && request.auth.uid != resource.data.hostUid
         && changed().hasOnly(['memberUids'])
         && request.resource.data.memberUids == resource.data.memberUids.removeAll([request.auth.uid]);
 
-      // Close: once the event is over the host marks it done, which frees a hosting slot.
-      allow update: if verified()
-        && request.auth.uid == resource.data.hostUid
-        && resource.data.status != 'done'
-        && request.time > resource.data.eventEndsAt
-        && changed().hasOnly(['status'])
-        && request.resource.data.status == 'done'
-        && getAfter(host(request.auth.uid)).data.closedPool == poolId;
+      allow delete: if verified() && request.auth.uid == resource.data.hostUid;
 
-      // Start the draft: the host moves the pool from open to drafting together with
-      // creating its draft (which closes joining).
-      allow update: if verified()
-        && request.auth.uid == resource.data.hostUid
-        && resource.data.status == 'open'
-        && changed().hasOnly(['status'])
-        && request.resource.data.status == 'drafting'
-        && getAfter(/databases/$(database)/documents/poolDrafts/$(poolId)).data.status == 'live';
-
-      // Delete: the host can cancel a pool before its draft starts, freeing the slot.
-      allow delete: if verified()
-        && request.auth.uid == resource.data.hostUid
-        && resource.data.status == 'open'
-        && getAfter(host(request.auth.uid)).data.closedPool == poolId;
+      // A card's strokes: one entry per hole, 0 = not played yet. Written by the golfer, the
+      // host, or the golfer's group scorer (who can't change the golfer's handicap index).
+      // Golfers and scorers enter scores only while the round is live; the host any time.
+      function validCard(d, e) {
+        return d.keys().hasOnly(['index', 'strokes', 'updatedBy', 'updatedAt'])
+          && (d.index == null || (d.index is number && d.index >= -10 && d.index <= 54))
+          && d.strokes is list && d.strokes.size() == e.course.par.size()
+          && d.updatedBy == request.auth.uid
+          && d.updatedAt == request.time;
+      }
+      match /cards/{uid} {
+        allow read: if verified() && canSee(get(event(eventId)).data);
+        allow create, update: if verified()
+          && uid in get(event(eventId)).data.memberUids
+          && validCard(request.resource.data, get(event(eventId)).data)
+          && (request.auth.uid == get(event(eventId)).data.hostUid
+              || (get(event(eventId)).data.status == 'live'
+                  && (request.auth.uid == uid
+                      || (get(event(eventId)).data.scorers.get(uid, '') == request.auth.uid
+                          && request.resource.data.index == (resource == null ? null : resource.data.index)))));
+        allow delete: if verified() && request.auth.uid == get(event(eventId)).data.hostUid;
+      }
     }
 
-    match /hosts/{uid} {
-      allow read: if signedIn() && request.auth.uid == uid;
-
-      // Goes up by one with each pool created (the pool rule checks the pairing).
-      allow create: if verified() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['active'])
-        && request.resource.data.active == 1;
-      allow update: if verified() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['active', 'closedPool'])
-        && (
-          (request.resource.data.active == resource.data.active + 1
-            && changed().hasOnly(['active']))
-          // Goes down by one only when a pool you host is deleted or closed in the same write.
-          || (request.resource.data.active == resource.data.active - 1
-            && request.resource.data.closedPool is string
-            && exists(pool(request.resource.data.closedPool))
-            && get(pool(request.resource.data.closedPool)).data.hostUid == uid
-            && get(pool(request.resource.data.closedPool)).data.status != 'done'
-            && (!existsAfter(pool(request.resource.data.closedPool))
-                || getAfter(pool(request.resource.data.closedPool)).data.status == 'done'))
-        );
-    }
-
-    match /poolCodes/{code} {
-      // Look up one exact code to join; codes can't be listed.
+    match /eventCodes/{code} {
+      // Look up one code (can't be listed).
       allow get: if verified();
       allow create: if verified()
-        && code.matches('^[A-HJKMNP-Z2-9]{8}$')
-        && request.resource.data.keys().hasOnly(['poolId'])
-        && getAfter(pool(request.resource.data.poolId)).data.accessCode == code
-        && getAfter(pool(request.resource.data.poolId)).data.hostUid == request.auth.uid;
-      allow delete: if verified()
-        && get(pool(resource.data.poolId)).data.hostUid == request.auth.uid;
+        && request.resource.data.keys().hasOnly(['eventId'])
+        && getAfter(event(request.resource.data.eventId)).data.hostUid == request.auth.uid
+        && getAfter(event(request.resource.data.eventId)).data.accessCode == code;
+      allow delete: if verified() && get(event(resource.data.eventId)).data.hostUid == request.auth.uid;
     }
-
-    // ── Drafts ───────────────────────────────────────────────────────────────
-    // Whose turn pick number k is, for snake, straight and third-round-reversal drafts
-    // (the same order as draftSlots() in src/domain/poolSetup.ts).
-    function slotUid(d, k) {
-      let n = d.order.size();
-      let pos = k % n;
-      let round = int((k - pos) / n);
-      let reversed = d.draftType == 'snake'
-        ? round % 2 == 1
-        : d.draftType == 'thirdRoundReversal'
-          ? (round == 1 || round == 2 || (round > 2 && round % 2 == 0))
-          : false;
-      return d.order[reversed ? n - 1 - pos : pos];
-    }
-
-    // Wild cards are part of the field, one per team at least, with enough other golfers left
-    // for every team's other picks. None at all is fine.
-    function validWildCards(d) {
-      let wc = d.get('wildCards', []);
-      return wc is list
-        && d.get('wcTaken', {}) == {}
-        && (wc.size() == 0
-            || (d.field.hasAll(wc)
-                && wc.size() >= d.order.size()
-                && d.field.size() - wc.toSet().size() >= d.order.size() * (d.teamSize - 1)));
-    }
-    // Exactly one wild card per team: a second is refused, and a team without one must use its
-    // last pick on one. wcTaken records which teams have theirs.
-    function wildCardPickOk(before, after, who, golfer) {
-      let wc = before.get('wildCards', []);
-      let had = before.get('wcTaken', {});
-      let k = before.picks.size();
-      let round = int((k - k % before.order.size()) / before.order.size());
-      return wc.size() == 0
-        ? after.get('wcTaken', {}) == had
-        : golfer in wc
-          ? !(who in had)
-            && after.wcTaken.diff(had).affectedKeys().hasOnly([who])
-            && after.wcTaken[who] == true
-          : after.get('wcTaken', {}) == had
-            && ((who in had) || before.teamSize - round > 1);
-    }
-    function prefsPath(poolId, uid) {
-      return /databases/$(database)/documents/poolDrafts/$(poolId)/prefs/$(uid);
-    }
-
-    match /poolDrafts/{poolId} {
-      allow read: if verified() && request.auth.uid in get(pool(poolId)).data.memberUids;
-
-      // The host starts it: every member in the order once, a big enough field, no picks yet.
-      allow create: if verified()
-        && get(pool(poolId)).data.hostUid == request.auth.uid
-        && get(pool(poolId)).data.status == 'open'
-        && getAfter(pool(poolId)).data.status == 'drafting'
-        && request.resource.data.keys().hasOnly(['hostUid', 'order', 'draftType', 'teamSize', 'field',
-                                                  'picks', 'taken', 'wildCards', 'wcTaken', 'status', 'startedAt'])
-        && request.resource.data.hostUid == request.auth.uid
-        && request.resource.data.order.size() == get(pool(poolId)).data.memberUids.size()
-        && request.resource.data.order.toSet() == get(pool(poolId)).data.memberUids.toSet()
-        && request.resource.data.order.size() >= 2
-        && request.resource.data.draftType == get(pool(poolId)).data.draftType
-        && request.resource.data.teamSize == get(pool(poolId)).data.scoring.teamSize
-        && request.resource.data.field is list
-        && request.resource.data.field.size() <= 500
-        && request.resource.data.field.size() >= request.resource.data.order.size() * request.resource.data.teamSize
-        && request.resource.data.picks == []
-        && request.resource.data.taken == []
-        && validWildCards(request.resource.data)
-        && request.resource.data.status == 'live'
-        && request.resource.data.startedAt == request.time;
-
-      // One pick at a time: by whoever is on the clock, the host for them, or any member when
-      // they're on auto draft; a golfer in the field nobody has taken, within the wild-card
-      // limits. The last pick ends the draft.
-      allow update: if verified()
-        && resource.data.status == 'live'
-        && changed().hasOnly(['picks', 'taken', 'wcTaken', 'status'])
-        && resource.data.picks.size() < resource.data.order.size() * resource.data.teamSize
-        && (request.auth.uid == slotUid(resource.data, resource.data.picks.size())
-            || request.auth.uid == resource.data.hostUid
-            || (request.auth.uid in resource.data.order
-                && exists(prefsPath(poolId, slotUid(resource.data, resource.data.picks.size())))
-                && get(prefsPath(poolId, slotUid(resource.data, resource.data.picks.size()))).data.auto == true))
-        && request.resource.data.picks.size() == resource.data.picks.size() + 1
-        && request.resource.data.picks == resource.data.picks.concat([{
-             'uid': slotUid(resource.data, resource.data.picks.size()),
-             'golfer': request.resource.data.picks[resource.data.picks.size()].golfer }])
-        && request.resource.data.picks[resource.data.picks.size()].golfer in resource.data.field
-        && !(request.resource.data.picks[resource.data.picks.size()].golfer in resource.data.taken)
-        && request.resource.data.taken == resource.data.taken.concat([request.resource.data.picks[resource.data.picks.size()].golfer])
-        && wildCardPickOk(resource.data, request.resource.data,
-             slotUid(resource.data, resource.data.picks.size()),
-             request.resource.data.picks[resource.data.picks.size()].golfer)
-        && request.resource.data.status ==
-             (resource.data.picks.size() + 1 == resource.data.order.size() * resource.data.teamSize ? 'done' : 'live');
-    }
-
-    // Each member's draft queue and auto-draft switch, set before or during the draft. Members
-    // read each other's, because whoever has the draft room open makes auto picks.
-    match /poolDrafts/{poolId}/prefs/{uid} {
-      allow read: if verified() && request.auth.uid in get(pool(poolId)).data.memberUids;
-      allow write: if verified()
-        && request.auth.uid == uid
-        && request.auth.uid in get(pool(poolId)).data.memberUids
-        && request.resource.data.keys().hasOnly(['queue', 'auto'])
-        && request.resource.data.queue is list && request.resource.data.queue.size() <= 100
-        && request.resource.data.auto is bool;
-    }
-
-    // World golf rankings, copied weekly from OWGR by a GitHub Action (admin credentials).
-    match /rankings/{id} {
-      allow read: if verified();
-    }
-
-    // Field and live scores per tournament, written by admins (and later the score sync).
-    match /events/{eventId} {
-      allow read: if verified();
-      allow write: if isAdmin();
-    }
-
-    // Final standings, written once by the host in the same write that closes the pool;
-    // never changed after. Members of the pool can read them.
-    match /poolHistory/{poolId} {
-      allow read: if verified() && request.auth.uid in resource.data.memberUids;
-      allow create: if verified()
-        && exists(pool(poolId))
-        && get(pool(poolId)).data.hostUid == request.auth.uid
-        && get(pool(poolId)).data.status != 'done'
-        && getAfter(pool(poolId)).data.status == 'done'
-        && request.resource.data.keys().hasOnly(['poolId', 'name', 'eventId', 'eventName', 'eventStart', 'hostUid',
-             'memberUids', 'mode', 'buyIn', 'teams', 'closedAt'])
-        && request.resource.data.poolId == poolId
-        && request.resource.data.hostUid == request.auth.uid
-        && request.resource.data.memberUids == get(pool(poolId)).data.memberUids
-        && request.resource.data.eventId == get(pool(poolId)).data.eventId
-        && request.resource.data.teams is list && request.resource.data.teams.size() <= 100
-        && request.resource.data.closedAt == request.time;
-    }
-
-    // The schedule the Create Pool page lists. Admins edit it (in the console).
-    match /tournaments/{id} {
-      allow read: if verified();
-      allow write: if isAdmin();
-    }
-
-    // Everything else is closed.
   }
 }

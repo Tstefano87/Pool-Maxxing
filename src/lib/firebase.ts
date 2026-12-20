@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getFirestore } from 'firebase/firestore';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 
 export const app = initializeApp({
@@ -12,7 +12,8 @@ export const app = initializeApp({
   measurementId: import.meta.env.VITE_FB_MEASUREMENT_ID,
 });
 
-export const db = getFirestore(app);
+// Cached on the device, so scores entered without signal on the course are sent once it's back.
+export const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 export const auth = getAuth(app);
 auth.useDeviceLanguage();
 

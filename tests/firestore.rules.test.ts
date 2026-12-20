@@ -5,7 +5,6 @@ import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestE
 import { Timestamp, collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 let env: RulesTestEnvironment;
-const HOUR = 3600_000;
 const user = (uid: string, email = uid + '@x.test') => env.authenticatedContext(uid, { email, email_verified: true }).firestore();
 const seed = (fn: (db: any) => Promise<unknown>) => env.withSecurityRulesDisabled((c) => fn(c.firestore()) as Promise<void>);
 
@@ -66,174 +65,92 @@ describe('deleting an account', () => {
   });
 });
 
-describe('classic pool', () => {
-  beforeEach(() =>
-    seed(async (db) => {
-      await setDoc(doc(db, 'golfpool/state'), { users: {} });
-      await setDoc(doc(db, 'classicMembers/ann@x.test'), {});
-      await setDoc(doc(db, 'admins/boss@x.test'), {});
-    }),
-  );
-  it('only members and admins can read it; only admins write', async () => {
-    await assertSucceeds(getDoc(doc(user('ann'), 'golfpool/state')));
-    await assertFails(getDoc(doc(user('eve'), 'golfpool/state')));
-    await assertSucceeds(getDoc(doc(user('boss'), 'golfpool/state')));
-    await assertFails(updateDoc(doc(user('ann'), 'golfpool/state'), { x: 1 }));
-    await assertSucceeds(updateDoc(doc(user('boss'), 'golfpool/state'), { x: 1 }));
-  });
-  it('unverified accounts are shut out', async () => {
-    const db = env.authenticatedContext('ann', { email: 'ann@x.test', email_verified: false }).firestore();
-    await assertFails(getDoc(doc(db, 'golfpool/state')));
-  });
+const course = { name: 'Muni', city: 'Town', tee: 'White', rating: 70, slope: 120, par: Array(9).fill(4), hcp: [1, 2, 3, 4, 5, 6, 7, 8, 9], yards: null, sourceId: null };
+const eventData = (extra: object = {}) => ({
+  name: 'Club champs', hostUid: 'ann', visibility: 'public', accessCode: null, maxPlayers: 3,
+  startsAt: Timestamp.now(), format: 'stroke', handicaps: true, course,
+  memberUids: ['ann'], groups: [], scorers: {}, status: 'open', createdAt: serverTimestamp(), ...extra,
 });
+const strokes = (n = 0) => [n, 0, 0, 0, 0, 0, 0, 0, 0];
+const card = (by: string, extra: object = {}) => ({ index: 10, strokes: strokes(4), updatedBy: by, updatedAt: serverTimestamp(), ...extra });
 
-describe('tournaments', () => {
-  it('anyone verified lists them; only admins edit', async () => {
-    await seed((db) => setDoc(doc(db, 'admins/boss@x.test'), {}));
-    await assertSucceeds(getDocs(collection(user('ann'), 'tournaments')));
-    await assertFails(setDoc(doc(user('ann'), 'tournaments/t1'), { name: 'Fake Open' }));
-    await assertSucceeds(setDoc(doc(user('boss'), 'tournaments/t1'), { name: 'Masters Tournament', espnId: '401916383' }));
+describe('creating tournaments', () => {
+  it('anyone verified hosts, with a valid course and a scorecard of 9 or 18 holes', async () => {
+    await assertSucceeds(setDoc(doc(user('ann'), 'events/e1'), eventData()));
+    await assertSucceeds(setDoc(doc(user('ann'), 'events/e2'), eventData({ memberUids: [] })));
+    await assertFails(setDoc(doc(user('ann'), 'events/e3'), eventData({ hostUid: 'bob' })));
+    await assertFails(setDoc(doc(user('ann'), 'events/e4'), eventData({ memberUids: ['ann', 'bob'] })));
+    await assertFails(setDoc(doc(user('ann'), 'events/e5'), eventData({ course: { ...course, par: Array(12).fill(4) } })));
+    await assertFails(setDoc(doc(user('ann'), 'events/e6'), eventData({ maxPlayers: 500 })));
+    await assertFails(setDoc(doc(env.authenticatedContext('eve', { email: 'eve@x.test', email_verified: false }).firestore(), 'events/e7'), eventData({ hostUid: 'eve', memberUids: [] })));
   });
-});
-
-describe('pools', () => {
-  const draftAt = () => new Date(Date.now() + 48 * HOUR);
-  const publicPool = (uid: string, extra: object = {}) => {
-    const d = draftAt();
-    return {
-      name: 'Crew', hostUid: uid, eventId: 'e', eventName: 'Event', eventStart: '2027-04-08',
-      eventStartsAt: Timestamp.fromMillis(d.getTime() + 24 * HOUR), eventEndsAt: Timestamp.fromMillis(d.getTime() + 120 * HOUR),
-      draftAt: Timestamp.fromDate(d), joinClosesAt: Timestamp.fromMillis(d.getTime() - HOUR),
-      draftType: 'snake', draftOrder: 'random', scoring: { mode: 'stroke', teamSize: 2 },
-      visibility: 'public', accessCode: null, memberUids: [uid], status: 'open', createdAt: serverTimestamp(), ...extra,
+  it('a private one claims its access code in the same write', async () => {
+    const db = user('ann');
+    const make = (id: string, code: string, claim: boolean) => {
+      const b = writeBatch(db);
+      b.set(doc(db, 'events/' + id), eventData({ visibility: 'private', accessCode: code }));
+      if (claim) b.set(doc(db, 'eventCodes/' + code), { eventId: id });
+      return b.commit();
     };
-  };
-  const create = (uid: string, id: string, active: number, extra: object = {}) => {
-    const db = user(uid);
-    const b = writeBatch(db);
-    b.set(doc(db, 'pools', id), publicPool(uid, extra));
-    b.set(doc(db, 'hosts', uid), { active }, { merge: true });
-    return b.commit();
-  };
-
-  it('a host can run at most 5 at once', async () => {
-    for (let i = 1; i <= 5; i++) await assertSucceeds(create('ann', 'p' + i, i));
-    await assertFails(create('ann', 'p6', 6));
-  });
-
-  it('accepts only known wild-card kinds', async () => {
-    await assertFails(create('ann', 'p1', 1, { wildCard: 'lefties' }));
-    await assertSucceeds(create('ann', 'p1', 1, { wildCard: 'international' }));
-  });
-
-  it('rejects a buy-in over $10,000', async () => {
-    await assertFails(create('ann', 'p1', 1, { buyIn: 10_001 }));
-    await assertSucceeds(create('ann', 'p1', 1, { buyIn: 20 }));
-  });
-
-  it('lets people join a public pool only before joining closes', async () => {
-    await assertSucceeds(create('ann', 'p1', 1));
-    await assertSucceeds(updateDoc(doc(user('bob'), 'pools/p1'), { memberUids: ['ann', 'bob'] }));
-    await assertFails(updateDoc(doc(user('cat'), 'pools/p1'), { memberUids: ['ann', 'bob', 'dan'] }));
-    await seed((db) => updateDoc(doc(db, 'pools/p1'), { joinClosesAt: Timestamp.fromMillis(Date.now() - 1000) }));
-    await assertFails(updateDoc(doc(user('cat'), 'pools/p1'), { memberUids: ['ann', 'bob', 'cat'] }));
+    await assertFails(make('p1', 'ABCDEFGH', false));
+    await assertSucceeds(make('p1', 'ABCDEFGH', true));
+    await assertFails(make('p2', 'ABCDEFGH', true)); // taken
   });
 });
 
-describe('pool history', () => {
-  const record = (extra: object = {}) => ({
-    poolId: 'p1', name: 'Crew', eventId: 'e1', eventName: 'Masters', eventStart: '2027-04-08', hostUid: 'h',
-    memberUids: ['h', 'm'], mode: 'stroke', buyIn: null, teams: [], closedAt: serverTimestamp(), ...extra,
-  });
+describe('tournament access', () => {
   beforeEach(() =>
     seed(async (db) => {
-      await setDoc(doc(db, 'pools/p1'), { hostUid: 'h', memberUids: ['h', 'm'], status: 'live', eventId: 'e1', eventEndsAt: Timestamp.fromMillis(Date.now() - HOUR) });
-      await setDoc(doc(db, 'hosts/h'), { active: 1 });
+      await setDoc(doc(db, 'events/pub'), eventData({ createdAt: Timestamp.now() }));
+      await setDoc(doc(db, 'events/priv'), eventData({ visibility: 'private', accessCode: 'ABCDEFGH', createdAt: Timestamp.now() }));
+      await setDoc(doc(db, 'eventCodes/ABCDEFGH'), { eventId: 'priv' });
     }),
   );
-  const close = (uid: string, extra: object = {}) => {
-    const db = user(uid);
-    const b = writeBatch(db);
-    b.update(doc(db, 'pools/p1'), { status: 'done' });
-    b.update(doc(db, 'hosts/' + uid), { active: 0, closedPool: 'p1' });
-    b.set(doc(db, 'poolHistory/p1'), record(extra));
-    return b.commit();
-  };
-
-  it('is saved only by the host, while closing the pool', async () => {
-    await assertFails(setDoc(doc(user('h'), 'poolHistory/p1'), record()));
-    await assertFails(close('h', { memberUids: ['h'] }));
-    await assertSucceeds(close('h'));
-    await assertFails(updateDoc(doc(user('h'), 'poolHistory/p1'), { name: 'Edited' }));
+  it('public ones are open to everyone; private ones only to players', async () => {
+    await assertSucceeds(getDoc(doc(user('bob'), 'events/pub')));
+    await assertSucceeds(getDocs(query(collection(user('bob'), 'events'), where('visibility', '==', 'public'))));
+    await assertFails(getDoc(doc(user('bob'), 'events/priv')));
+    await assertSucceeds(getDoc(doc(user('ann'), 'events/priv')));
+    await assertFails(getDocs(collection(user('bob'), 'eventCodes')));
   });
-
-  it('only the pool’s members read it', async () => {
-    await close('h');
-    await assertSucceeds(getDocs(query(collection(user('m'), 'poolHistory'), where('memberUids', 'array-contains', 'm'))));
-    await assertFails(getDoc(doc(user('eve'), 'poolHistory/p1')));
+  it('people join themselves while there is room; private ones need the code', async () => {
+    await assertFails(updateDoc(doc(user('bob'), 'events/pub'), { memberUids: ['ann', 'cy'] }));
+    await assertSucceeds(updateDoc(doc(user('bob'), 'events/pub'), { memberUids: ['ann', 'bob'] }));
+    await assertSucceeds(updateDoc(doc(user('cy'), 'events/pub'), { memberUids: ['ann', 'bob', 'cy'] }));
+    await assertFails(updateDoc(doc(user('dee'), 'events/pub'), { memberUids: ['ann', 'bob', 'cy', 'dee'] })); // full
+    await assertFails(updateDoc(doc(user('bob'), 'events/priv'), { memberUids: ['ann', 'bob'], lastJoin: { uid: 'bob', code: 'WRONGONE' } }));
+    await assertSucceeds(updateDoc(doc(user('bob'), 'events/priv'), { memberUids: ['ann', 'bob'], lastJoin: { uid: 'bob', code: 'ABCDEFGH' } }));
+  });
+  it('only the host changes settings, and never who hosts it or who can see it', async () => {
+    await assertFails(updateDoc(doc(user('bob'), 'events/pub'), { status: 'live' }));
+    await assertSucceeds(updateDoc(doc(user('ann'), 'events/pub'), { status: 'live', name: 'Club championship' }));
+    await assertFails(updateDoc(doc(user('ann'), 'events/pub'), { visibility: 'private' }));
+    await assertFails(updateDoc(doc(user('ann'), 'events/pub'), { hostUid: 'bob' }));
   });
 });
 
-describe('drafts', () => {
+describe('scorecards', () => {
   beforeEach(() =>
     seed(async (db) => {
-      await setDoc(doc(db, 'pools/p1'), { hostUid: 'ann', memberUids: ['ann', 'bob'], status: 'drafting', draftType: 'snake', scoring: { teamSize: 2 } });
-      await setDoc(doc(db, 'poolDrafts/p1'), { hostUid: 'ann', order: ['bob', 'ann'], draftType: 'snake', teamSize: 2, field: ['G1', 'G2', 'G3', 'G4'], picks: [], taken: [], status: 'live' });
+      await setDoc(doc(db, 'events/e'), eventData({ memberUids: ['ann', 'bob', 'cy'], scorers: { bob: 'cy' }, status: 'live', createdAt: Timestamp.now() }));
+      await setDoc(doc(db, 'events/e/cards/bob'), card('bob', { updatedAt: Timestamp.now() }));
     }),
   );
-  const pick = (uid: string, forUid: string, golfer: string) =>
-    updateDoc(doc(user(uid), 'poolDrafts/p1'), { picks: [{ uid: forUid, golfer }], taken: [golfer], status: 'live' });
-
-  it('only whoever is on the clock (or the host) picks', async () => {
-    await assertFails(pick('cat', 'bob', 'G1')); // not in the pool
-    await assertFails(pick('bob', 'ann', 'G1')); // wrong slot
-    await assertSucceeds(pick('bob', 'bob', 'G1'));
+  it('golfers keep their own card; the group scorer keeps theirs but not their handicap', async () => {
+    await assertSucceeds(setDoc(doc(user('bob'), 'events/e/cards/bob'), card('bob')));
+    await assertFails(setDoc(doc(user('ann'), 'events/e/cards/cy'), card('cy'))); // ann is the host, but the writer must be named
+    await assertFails(setDoc(doc(user('bob'), 'events/e/cards/cy'), card('bob')));
+    await assertSucceeds(setDoc(doc(user('cy'), 'events/e/cards/bob'), card('cy', { strokes: strokes(5) })));
+    await assertFails(setDoc(doc(user('cy'), 'events/e/cards/bob'), card('cy', { index: 2 })));
+    await assertFails(setDoc(doc(user('bob'), 'events/e/cards/bob'), card('bob', { strokes: [4, 4] })));
+    await assertFails(setDoc(doc(user('dee'), 'events/e/cards/dee'), card('dee')));
   });
-  it('the host can pick for whoever is up, but not a golfer outside the field', async () => {
-    await assertFails(pick('ann', 'bob', 'Nobody'));
-    await assertSucceeds(pick('ann', 'bob', 'G2'));
+  it('the host edits any card, even after the round; players only while it is live', async () => {
+    await seed((db) => updateDoc(doc(db, 'events/e'), { status: 'done' }));
+    await assertFails(setDoc(doc(user('bob'), 'events/e/cards/bob'), card('bob')));
+    await assertSucceeds(setDoc(doc(user('ann'), 'events/e/cards/bob'), card('ann', { strokes: strokes(3) })));
   });
-});
-
-describe('draft queues, auto draft and wild cards', () => {
-  const live = (picks: { uid: string; golfer: string }[], wcTaken: object, status = 'live') => ({
-    picks, taken: picks.map((x) => x.golfer), wcTaken, status,
-  });
-  beforeEach(() =>
-    seed(async (db) => {
-      await setDoc(doc(db, 'pools/p2'), { hostUid: 'ann', memberUids: ['ann', 'bob', 'cy'], status: 'drafting', draftType: 'linear', scoring: { teamSize: 2 } });
-      await setDoc(doc(db, 'poolDrafts/p2'), {
-        hostUid: 'ann', order: ['bob', 'cy'], draftType: 'linear', teamSize: 2, field: ['G1', 'G2', 'G3', 'G4', 'G5', 'G6'],
-        picks: [], taken: [], wildCards: ['G5', 'G6'], wcTaken: {}, status: 'live',
-      });
-    }),
-  );
-  const ref = (uid: string) => doc(user(uid), 'poolDrafts/p2');
-
-  it('members pick for someone else only while that person is on auto draft', async () => {
-    await assertFails(updateDoc(ref('cy'), live([{ uid: 'bob', golfer: 'G1' }], {})));
-    await assertFails(setDoc(doc(user('cy'), 'poolDrafts/p2/prefs/bob'), { queue: [], auto: true }));
-    await assertFails(setDoc(doc(user('eve'), 'poolDrafts/p2/prefs/eve'), { queue: [], auto: true }));
-    await assertSucceeds(setDoc(doc(user('bob'), 'poolDrafts/p2/prefs/bob'), { queue: ['G1'], auto: true }));
-    await assertSucceeds(getDoc(doc(user('cy'), 'poolDrafts/p2/prefs/bob')));
-    await assertFails(getDoc(doc(user('eve'), 'poolDrafts/p2/prefs/bob')));
-    await assertSucceeds(updateDoc(ref('cy'), live([{ uid: 'bob', golfer: 'G1' }], {})));
-  });
-
-  it('holds every team to exactly one wild card', async () => {
-    await assertFails(updateDoc(ref('bob'), live([{ uid: 'bob', golfer: 'G5' }], {})));
-    await assertSucceeds(updateDoc(ref('bob'), live([{ uid: 'bob', golfer: 'G5' }], { bob: true })));
-    const r1 = [{ uid: 'bob', golfer: 'G5' }, { uid: 'cy', golfer: 'G1' }];
-    await assertSucceeds(updateDoc(ref('cy'), live(r1, { bob: true })));
-    await assertFails(updateDoc(ref('bob'), live([...r1, { uid: 'bob', golfer: 'G6' }], { bob: true })));
-    await assertSucceeds(updateDoc(ref('bob'), live([...r1, { uid: 'bob', golfer: 'G2' }], { bob: true })));
-    const r2 = [...r1, { uid: 'bob', golfer: 'G2' }];
-    await assertFails(updateDoc(ref('cy'), live([...r2, { uid: 'cy', golfer: 'G3' }], { bob: true }, 'done')));
-    await assertSucceeds(updateDoc(ref('cy'), live([...r2, { uid: 'cy', golfer: 'G6' }], { bob: true, cy: true }, 'done')));
-  });
-
-  it('rankings are read-only', async () => {
-    await assertSucceeds(getDoc(doc(user('bob'), 'rankings/owgr')));
-    await assertFails(setDoc(doc(user('bob'), 'rankings/owgr'), { names: 'Me' }));
+  it('anyone who can see the tournament watches the scores', async () => {
+    await assertSucceeds(getDocs(collection(user('zed'), 'events/e/cards')));
   });
 });

@@ -10,7 +10,6 @@
     "test": "vitest run --dir src",
     "deploy:preview": "npm run build && firebase hosting:channel:deploy preview --expires 7d",
     "deploy": "npm run build && firebase deploy --only hosting",
-    "dev:mock": "VITE_MOCK_URL=/mock/seed.json vite",
     "test:rules": "npx -y firebase-tools@13.35.1 emulators:exec --only firestore --project demo-pool-maxxing \"vitest run --dir tests\""
   },
   "dependencies": {
@@ -18,7 +17,6 @@
     "@emotion/styled": "^11.14.1",
     "@mui/icons-material": "^9.6.0",
     "@mui/material": "^9.6.0",
-    "@mui/x-charts": "^9.19.0",
     "firebase": "^13.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -30,7 +28,6 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
-    "firebase-admin": "^13.10.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vite": "^8.4.4",

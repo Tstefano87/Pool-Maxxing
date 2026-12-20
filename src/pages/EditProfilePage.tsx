@@ -96,8 +96,8 @@ export default function EditProfilePage() {
       <section className="card mt-8 border-red/40 p-6">
         <h2 className="text-base font-semibold">Delete account</h2>
         <p className="mt-1 text-sm text-gray-l">
-          Your profile and sign-in are removed, and you leave any pools that haven't drafted yet. Pools you've already
-          drafted in keep your picks. This can't be undone.
+          Your profile and sign-in are removed, and you leave tournaments that haven't started. Scores you've already
+          entered stay on their leaderboards. This can't be undone.
         </p>
         <Button color="error" variant="outlined" startIcon={<DeleteRounded />} sx={{ mt: 2 }} onClick={() => setConfirmDelete(true)}>
           Delete account

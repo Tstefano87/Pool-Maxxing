@@ -87,9 +87,9 @@ function SignedOut() {
   const title = mode === 'signin' ? 'Sign in' : mode === 'signup' ? 'Create your account' : 'Reset your password';
   const intro =
     mode === 'signin'
-      ? 'Check the standings, your team and the draft.'
+      ? 'See live leaderboards and enter your scores.'
       : mode === 'signup'
-        ? "Use the email the pool admin has for you. That's how your account finds your team."
+        ? 'Your name is what other golfers see on the leaderboard.'
         : "Enter your account email and we'll send you a link to choose a new password.";
 
   return (
@@ -98,7 +98,7 @@ function SignedOut() {
       intro={intro}
       footer={
         mode === 'signin' ? (
-          <>New to the pool? <Link component="button" type="button" color="secondary" onClick={() => go('signup')}>Create an account</Link></>
+          <>New here? <Link component="button" type="button" color="secondary" onClick={() => go('signup')}>Create an account</Link></>
         ) : (
           <Link component="button" type="button" color="secondary" onClick={() => go('signin')} sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
             <ArrowBackRounded fontSize="small" /> Back to sign in
@@ -276,14 +276,13 @@ function VerifyEmail() {
 }
 
 function DataError() {
-  const { dataError, logout } = useAuth();
+  const { logout } = useAuth();
   return (
     <AuthCard
       icon={<ErrorOutlineRounded />}
-      title="Can't load the pool"
-      intro="You're signed in, but the pool data didn't load. Try again in a moment."
+      title="Can't load your profile"
+      intro="You're signed in, but your profile didn't load. Check your connection and try again."
     >
-      {dataError && <Alert severity="error" variant="outlined" sx={{ mb: 2 }}>{dataError}</Alert>}
       <div className="flex flex-col gap-2">
         <Button variant="contained" size="large" startIcon={<RefreshRounded />} onClick={() => window.location.reload()} sx={{ py: 1.2 }}>
           Try again
@@ -327,7 +326,7 @@ function FinishProfile() {
     <AuthCard
       icon={<BadgeRounded />}
       title="Finish your profile"
-      intro={google ? "We filled in what Google shared. Pick a username and you're in." : 'Tell the pool who you are. Your username is permanent.'}
+      intro={google ? "We filled in what Google shared. Pick a username and you're in." : 'Tell other golfers who you are. Your username is permanent.'}
       footer={<Link component="button" type="button" color="secondary" onClick={logout}>Use a different account</Link>}
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">

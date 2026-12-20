@@ -2,20 +2,16 @@ import { Button } from '@mui/material';
 import DarkModeRounded from '@mui/icons-material/DarkModeRounded';
 import LightModeRounded from '@mui/icons-material/LightModeRounded';
 import { PageHeader } from '../components/AppShell';
-import { usePool } from '../hooks/usePool';
 import { useTheme } from '../hooks/useTheme';
 
 export default function SettingsPage() {
-  const { pool } = usePool();
   const { theme, pinned, toggle, reset } = useTheme();
-  const S = pool.S;
-  const ti = S.tournInfo;
 
   return (
     <section className="max-w-xl">
-      <PageHeader title="My Settings" sub="Appearance and league info. Your account is on your Profile." />
+      <PageHeader title="My Settings" sub="Appearance on this device. Your account is on your Profile." />
 
-      <div className="card mb-4">
+      <div className="card">
         <div className="card-hd"><h2>Appearance</h2></div>
         <div className="flex items-center justify-between gap-3 p-4">
           <div>
@@ -32,27 +28,6 @@ export default function SettingsPage() {
         </div>
       </div>
 
-
-      <div className="card">
-        <div className="card-hd"><h2>League Info</h2></div>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 p-4 text-sm">
-          <dt className="text-gray-l">Pool</dt><dd>{ti.pool || '—'}</dd>
-          <dt className="text-gray-l">Tournament</dt><dd>{[ti.year, ti.tournament].filter(Boolean).join(' ') || '—'}</dd>
-          <dt className="text-gray-l">Course</dt><dd>{ti.course || '—'} {ti.par ? `(par ${ti.par})` : ''}</dd>
-          <dt className="text-gray-l">Scoring</dt>
-          <dd>
-            {pool.modeLabel()} · {S.scoring.teamSize || 6} picks ·{' '}
-            {S.scoring.scoresCount === 'all' ? 'all count' : `best ${S.scoring.scoresCount} count`}
-            {S.scoring.cutPenalty !== false ? ' · missed cut takes worst R3/R4' : ''}
-          </dd>
-          {S.payouts.showColumn !== false && (
-            <>
-              <dt className="text-gray-l">Payouts</dt>
-              <dd>1st ${S.payouts.p1} · 2nd ${S.payouts.p2} · 3rd ${S.payouts.p3}</dd>
-            </>
-          )}
-        </dl>
-      </div>
     </section>
   );
 }

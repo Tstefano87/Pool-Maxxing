@@ -17,29 +17,22 @@ import {
   updateProfile as setAuthDisplayName,
   type User,
 } from 'firebase/auth';
-import { auth } from '../lib/firebase';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
 import { authContinueUrl } from '../lib/hosts';
-import { usePool } from './usePool';
-import { teamForEmail } from '../domain/members';
 import { fullName, type Profile, type ProfileFields } from '../domain/profile';
-import { createProfile, deleteProfileData, isUsernameAvailable, updateProfileFields } from '../lib/profiles';
-import { hostedActiveCount, leavePool, listMyPools } from '../lib/pools';
+import { createProfile, deleteProfileData, isUsernameAvailable, PROFILES, updateProfileFields } from '../lib/profiles';
+import { leaveEvent, listMine } from '../scoreboard/events';
 
-// Firebase Authentication replaces the legacy "pick your name + access code" login.
-// An account maps to a pool player through the email saved on that player.
-//
 // Gates, in order:
-//   signedOut  → no Firebase user
-//   unverified → email/password account whose email link hasn't been clicked yet
-//   needsProfile → no profile yet (Google sign-ins, and accounts made before profiles existed)
-//   ready      → session available
-//   error      → signed in and verified, but the pool data couldn't be read
-//
-// Being in a pool isn't a gate: a ready account with no pools lands on the Pools page to
-// create or join one. session.user is your team name in the selected pool (null if none).
+//   signedOut    → no Firebase user
+//   unverified   → email/password account whose email link hasn't been clicked yet
+//   needsProfile → no profile yet (Google sign-ins)
+//   ready        → session available
+//   error        → signed in and verified, but the profile couldn't be read
 
 export type AuthStatus = 'loading' | 'signedOut' | 'unverified' | 'needsProfile' | 'ready' | 'error';
-export type Session = { uid: string; email: string; user: string | null; isAdmin: boolean; profile: Profile };
+export type Session = { uid: string; email: string; profile: Profile };
 export type SignUpFields = Omit<ProfileFields, 'photoUrl'> & { email: string; password: string };
 
 type FirebaseUserValue = {
@@ -57,6 +50,8 @@ type FirebaseUserValue = {
   deleteAccount: () => Promise<void>;
   /** Why a Google sign-in by redirect failed, if it did. */
   redirectError: unknown;
+  /** Your profile: undefined while loading, null if you haven't made one, 'error' if it couldn't be read. */
+  profile: Profile | null | undefined | 'error';
 };
 
 const AuthContext = createContext<FirebaseUserValue | null>(null);
@@ -78,6 +73,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setAuthReady(true);
     });
   }, []);
+
+  // Your own profile, kept live (it changes when you edit it).
+  const [profile, setProfile] = useState<Profile | null | undefined | 'error'>(undefined);
+  const profileUid = fbUser?.emailVerified ? fbUser.uid : null;
+  useEffect(() => {
+    setProfile(undefined);
+    if (!profileUid) return;
+    return onSnapshot(
+      doc(db, PROFILES, profileUid),
+      (s) => setProfile(s.exists() ? (s.data() as Profile) : null),
+      (e) => {
+        console.error('[auth] profile', e);
+        setProfile('error');
+      },
+    );
+  }, [profileUid]);
 
   const signIn = useCallback(async (email: string, password: string, remember: boolean) => {
     await setPersistence(auth, remember ? browserLocalPersistence : browserSessionPersistence);
@@ -121,8 +132,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!u) throw new Error('Not signed in');
     const fail = (code: string) => Object.assign(new Error(code), { code });
     if (!(Date.now() - Date.parse(u.metadata.lastSignInTime || '') < 4 * 60_000)) throw fail('app/recent-login');
-    if ((await hostedActiveCount(u.uid)) > 0) throw fail('app/still-hosting');
-    for (const p of await listMyPools(u.uid)) if (p.status === 'open' && p.hostUid !== u.uid) await leavePool(p.id, u.uid);
+    const mine = await listMine(u.uid);
+    if (mine.some((e) => e.hostUid === u.uid && e.status !== 'done')) throw fail('app/still-hosting');
+    for (const e of mine) if (e.status === 'open' && e.hostUid !== u.uid) await leaveEvent(e.id, u.uid);
     await deleteProfileData(u.uid, u.email || '');
     await deleteUser(u);
   }, []);
@@ -177,6 +189,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         sendReset,
         resendVerification,
         redirectError,
+        profile,
         deleteAccount,
         checkVerified,
         logout,
@@ -187,20 +200,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** The Firebase user and sign-in actions (usable outside PoolProvider). */
+/** The Firebase user and sign-in actions. */
 export function useFirebaseUser() {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useFirebaseUser must be used inside AuthProvider');
   return ctx;
 }
 
-/** Sign-in state combined with the pool: which gate the user is at, and their session. */
+/** Which gate the user is at, and their session once ready. */
 export function useAuth() {
   const ctx = useFirebaseUser();
-  const { pool, loaded, status: poolStatus, error, profiles, classicAdmin } = usePool();
-  const { fbUser, authReady } = ctx;
-  const team = fbUser && loaded ? teamForEmail(pool.S, fbUser.email) : null;
-  const profile = fbUser && profiles ? profiles.find((p) => p.uid === fbUser.uid) : undefined;
+  const { fbUser, authReady, profile } = ctx;
 
   const status: AuthStatus = !authReady
     ? 'loading'
@@ -208,9 +218,9 @@ export function useAuth() {
       ? 'signedOut'
       : !fbUser.emailVerified
         ? 'unverified'
-        : poolStatus === 'error'
+        : profile === 'error'
           ? 'error'
-          : !loaded || !profiles
+          : profile === undefined
             ? 'loading'
             : !profile
               ? 'needsProfile'
@@ -218,13 +228,11 @@ export function useAuth() {
 
   const session = useMemo<Session | null>(
     () =>
-      status === 'ready' && fbUser && profile
-        ? { uid: fbUser.uid, email: fbUser.email || '', user: team, isAdmin: classicAdmin, profile }
-        : null,
-    [status, fbUser, team, classicAdmin, profile],
+      status === 'ready' && fbUser && profile && profile !== 'error' ? { uid: fbUser.uid, email: fbUser.email || '', profile } : null,
+    [status, fbUser, profile],
   );
 
-  return { ...ctx, status, session, dataError: error };
+  return { ...ctx, status, session };
 }
 
 /** Friendly text for Firebase Auth error codes. */
@@ -260,29 +268,17 @@ export function authMessage(e: unknown): string {
     case 'auth/requires-recent-login':
       return 'For your security, sign out and sign back in, then delete your account within a few minutes.';
     case 'app/still-hosting':
-      return "You're still hosting pools. Delete or close them on the Pools page first.";
-    case 'app/no-final-scores':
-      return 'Couldn’t load the final scores from ESPN, so the pool wasn’t closed. Try again in a minute.';
+      return "You're hosting tournaments that aren't final yet. Finish or delete them first.";
     case 'app/username-taken':
       return 'That username is taken. Try another.';
-    case 'app/host-limit':
-      return "You're already hosting 5 pools. Close or delete one to host another.";
     case 'app/code-collision':
-      return "Couldn't make a unique access code. Try creating the pool again.";
+      return "Couldn't make a unique access code. Try creating the tournament again.";
     case 'app/bad-code':
-      return "That code doesn't match a pool. Check it and try again.";
-    case 'app/golfer-taken':
-      return 'Someone just drafted that golfer. Pick another.';
-    case 'app/pick-moved':
-      return 'Someone picked first. It is the next team’s turn now.';
-    case 'app/wild-card':
-      return 'That golfer breaks the wild-card rule: each team drafts exactly one wild card, and a team without one must use its last pick on one.';
-    case 'app/draft-over':
-      return 'The draft is over.';
-    case 'app/no-draft':
-      return "The draft hasn't started yet.";
+      return "That code doesn't match a tournament. Check it and try again.";
     case 'app/join-closed':
-      return "You can't join that pool: you're already in it, or joining has closed.";
+      return "You can't join that tournament: it's full or final, or you're already in it.";
+    case 'app/course-lookup':
+      return "Couldn't reach the course database. Try again, or enter the scorecard yourself.";
     case 'permission-denied':
       return "You don't have permission to do that.";
     case 'auth/quota-exceeded':

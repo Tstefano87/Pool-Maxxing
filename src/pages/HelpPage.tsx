@@ -12,40 +12,36 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export default function HelpPage() {
   return (
     <section className="max-w-3xl">
-      <PageHeader title="Help" sub="Troubleshooting & how-to guide" />
-      <Section title="Page not syncing?">
-        <p>If standings, picks or team changes aren't showing up, try these in order:</p>
+      <PageHeader title="Help" sub="Running a tournament and keeping score" />
+      <Section title="Hosting a tournament">
         <ol>
-          <li><b>Hard refresh</b> — Windows: Ctrl + Shift + R · Mac: Cmd + Shift + R · Android: ⋮ → Reload.</li>
-          <li><b>Check the sync bar</b> — a red bar under the tabs means this device lost its connection. Refresh to reconnect.</li>
-          <li><b>Log out and back in.</b></li>
-          <li><b>Clear cached files</b> in your browser settings, then refresh.</li>
-        </ol>
-        <p className="text-sm text-gray-l">Your picks are saved in the cloud — clearing cached data won't lose anything.</p>
-      </Section>
-      <Section title="Safari on iPhone / iPad">
-        <ol>
-          <li><b>Close and reopen the tab</b> — tap the tabs icon, swipe this tab away, then open the app again.</li>
-          <li><b>Force-quit Safari</b> from the app switcher and reopen it.</li>
-          <li><b>Clear Safari cache</b> — Settings → Safari → Clear History and Website Data.</li>
-          <li><b>Home Screen app</b> — force-quit it; if still stuck, delete it and re-add it from Safari's Share → Add to Home Screen.</li>
+          <li>Choose <b>New tournament</b>, find your course (near you or by name) and pick the tees. Check par and stroke index for each hole; smaller courses can have gaps.</li>
+          <li>Pick private (golfers join with an access code) or public (anyone signed in can join and follow).</li>
+          <li>Share the code or link from the <b>Manage</b> tab. Once golfers join, make groups and pick a scorer for each.</li>
+          <li>On the day, <b>Start the round</b>. When everyone is in, <b>Make it final</b>. You can fix any card at any time.</li>
         </ol>
       </Section>
-      <Section title="Draft">
+      <Section title="Keeping score">
         <ul>
-          <li>The draft follows a snake order — round 1 goes first→last, round 2 goes last→first, and so on.</li>
-          <li>When it's your turn, tap a player to claim them. If your timer runs out, the best-ranked available player is auto-picked.</li>
-          <li>Swaps aren't available before or during the draft. After it locks, the admin may enable them.</li>
+          <li>Open the tournament and go to <b>Scorecard</b>. Tap the score for the hole; it moves to the next hole on its own.</li>
+          <li>Your group's scorer can enter everyone's scores, and you can still enter your own. The last one saved counts.</li>
+          <li>Enter your handicap index before you tee off if the tournament uses handicaps. Your course handicap is worked out from the tees' rating and slope.</li>
+          <li>Scores save as you tap. If you lose signal they're kept on your phone and sent when you're back online.</li>
         </ul>
       </Section>
-      <Section title="Standings & scoring">
+      <Section title="Formats">
         <ul>
-          <li>Standings show scores once the tournament begins.</li>
-          <li>Golfers who miss the cut get a penalty based on the worst score in the field for rounds 3 and 4 (marked with *).</li>
-          <li>Wildcard golfers are shown in their category colour on your team and in the standings.</li>
-          <li>Faded golfers aren't counting toward the team total (when only the best N scores count).</li>
-          <li>Live scores update automatically every few minutes during the tournament.</li>
+          <li><b>Stroke play</b>: fewest strokes. With handicaps on, the leaderboard ranks by net score to par.</li>
+          <li><b>Stableford</b>: per hole, 2 points for a net par, 1 more for each stroke under, 1 less for each over, never below 0. Most points wins.</li>
+          <li><b>Match play</b>: head to head in each group (1st v 2nd, 3rd v 4th). The higher handicap gets the difference in strokes on the hardest holes.</li>
         </ul>
+      </Section>
+      <Section title="Leaderboard not updating?">
+        <ol>
+          <li>Check your connection; the leaderboard updates on its own as soon as scores are saved.</li>
+          <li>Refresh the page (on iPhone, close the tab and reopen it).</li>
+          <li>Sign out and back in.</li>
+        </ol>
       </Section>
     </section>
   );

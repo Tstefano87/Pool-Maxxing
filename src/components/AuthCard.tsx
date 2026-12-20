@@ -2,7 +2,6 @@ import { useState, type ReactNode } from 'react';
 import { Alert, Button, IconButton, InputAdornment, TextField, type TextFieldProps } from '@mui/material';
 import VisibilityOffRounded from '@mui/icons-material/VisibilityOffRounded';
 import VisibilityRounded from '@mui/icons-material/VisibilityRounded';
-import { usePool } from '../hooks/usePool';
 
 /** Split screen used by every signed-out screen: brand panel left, form right. */
 export function AuthCard({ title, intro, icon, children, footer }: {
@@ -12,10 +11,6 @@ export function AuthCard({ title, intro, icon, children, footer }: {
   children: ReactNode;
   footer?: ReactNode;
 }) {
-  const { pool } = usePool();
-  const ti = pool.S.tournInfo;
-  const event = [ti.year, ti.tournament].filter(Boolean).join(' ');
-
   return (
     <div className="grid min-h-dvh lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
       <section className="relative hidden overflow-hidden bg-sidebar text-white lg:flex lg:flex-col lg:justify-between lg:p-12">
@@ -25,13 +20,13 @@ export function AuthCard({ title, intro, icon, children, footer }: {
         </span>
         <div className="relative max-w-md">
           <p className="font-display text-6xl leading-[1.05]">
-            Draft six golfers. Beat your friends.
+            Every card, live on one leaderboard.
           </p>
           <p className="mt-5 text-lg text-white/70">
-            Snake draft, live scores from every round, and standings that settle themselves on Sunday.
+            Set up a tournament at your course, invite the field, and watch scores land hole by hole as golfers enter them.
           </p>
         </div>
-        <p className="relative text-white/50">{event || 'Fantasy golf with your crew'}</p>
+        <p className="relative text-white/50">Stroke play, Stableford and match play</p>
       </section>
 
       <section className="flex flex-col items-center justify-center px-4 py-10 sm:px-8">

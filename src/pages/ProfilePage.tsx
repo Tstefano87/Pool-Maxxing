@@ -1,20 +1,16 @@
 import { useState } from 'react';
 import { Link as RouterLink } from 'react-router';
-import { Alert, Button, Chip } from '@mui/material';
+import { Alert, Button } from '@mui/material';
 import EditRounded from '@mui/icons-material/EditRounded';
 import LockResetRounded from '@mui/icons-material/LockResetRounded';
 import LogoutRounded from '@mui/icons-material/LogoutRounded';
 import { PageHeader } from '../components/AppShell';
 import { Avatar } from '../components/Avatar';
 import { authMessage, useAuth } from '../hooks/useAuth';
-import { usePool } from '../hooks/usePool';
 import { fullName } from '../domain/profile';
-
-const ordinal = (n: number) => n + (['th', 'st', 'nd', 'rd'][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || 'th');
 
 export default function ProfilePage() {
   const { session, fbUser, sendReset, logout } = useAuth();
-  const { pool } = usePool();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   if (!session) return null;
@@ -23,12 +19,6 @@ export default function ProfilePage() {
   const name = fullName(p) || p.username;
   const providers = (fbUser?.providerData || []).map((x) => x.providerId);
   const hasPassword = providers.includes('password');
-  const ranked = pool.rankedTeams();
-  const i = ranked.findIndex((r) => r.name === session.user);
-  const me = ranked[i];
-  const standing = me?.hasPicks
-    ? `${ordinal(i + 1)} of ${ranked.length}, ${pool.fmtValue(me.val)}`
-    : session.user ? 'Waiting for the draft' : '—';
 
   async function reset() {
     setBusy(true);
@@ -51,7 +41,6 @@ export default function ProfilePage() {
           <div className="min-w-0">
             <h2 className="font-display text-4xl leading-none tracking-wide text-cream">{name}</h2>
             <p className="mt-1 text-lg text-gray-l">@{p.username}</p>
-            {session.isAdmin && <Chip label="Pool admin" size="small" color="secondary" variant="outlined" sx={{ mt: 1 }} />}
           </div>
         </div>
 
@@ -59,14 +48,6 @@ export default function ProfilePage() {
           <div>
             <dt className="text-gray-l">Email</dt>
             <dd className="truncate font-semibold">{session.email}</dd>
-          </div>
-          <div>
-            <dt className="text-gray-l">Team</dt>
-            <dd className="font-semibold">{session.user ?? 'Not in the selected pool'}</dd>
-          </div>
-          <div>
-            <dt className="text-gray-l">This tournament</dt>
-            <dd className="font-semibold">{standing}</dd>
           </div>
           <div>
             <dt className="text-gray-l">Signs in with</dt>

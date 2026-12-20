@@ -1,36 +1,29 @@
 # Sign-in and data access (pool-maxxing)
 
-The app runs on the **`pool-maxxing`** Firebase project. Nothing in the build talks to the old `fantasy-golf-pool` project; `legacy/index.html` is kept as porting reference only and isn't deployed.
+The app runs on the **`pool-maxxing`** Firebase project.
 
 ## Sign-in
 
-- **Email + password.** New accounts get a verification email and can't see the pool until they click its link (a one-time check per account).
+- **Email + password.** New accounts get a verification email and can't use the app until they click its link (a one-time check per account).
 - **Google.** Google accounts are already verified.
 - **Forgot password.** Firebase emails a reset link.
 
-An account finds its team by email: after sign-in, the app looks for a player in `golfpool/state/users` whose `email` matches (case-insensitive). `isAdmin` on that player shows the Admin tab. Accounts with no matching player see "No team found".
+After sign-in, accounts without a profile pick a name and a permanent username.
 
 ## Data access (`firestore.rules`)
 
-- **Read** `golfpool/state` and `golfpool/scores`: any signed-in user with a verified email.
-- **Write** them: only admins, meaning a document exists at `admins/{lowercase email}` (e.g. `admins/troy@gmail.com`).
-- `admins/*` is visible only to admins. Everything else is closed.
+- `profiles/{uid}`, `usernames/{name}`: readable one at a time by verified accounts; each account writes only its own.
+- `events/{id}`: a tournament. Public ones are readable by every verified account, private ones by their golfers and host. Only the host changes settings, players, groups and status; golfers add or remove only themselves (private tournaments need the access code).
+- `events/{id}/cards/{uid}`: a golfer's scorecard, readable by anyone who can see the tournament. Written by the golfer or their group's scorer while the round is live, and by the host at any time.
+- `eventCodes/{code}`: finds a private tournament from its access code; can be looked up, never listed.
+- `admins/{lowercase email}`: visible only to admins. Everything else is closed.
 
-When the Draft room and player settings are ported, add narrower write rules for players (their own draft queue and prefs; picks via a transaction that checks it's their turn).
+`npm run test:rules` checks these against the Firestore emulator.
 
 ## Setup status (pool-maxxing)
 
-Done on 2026-12-15:
 - Email/Password and Google sign-in enabled (saved in `firebase.json` under `auth`).
 - Authorized domains: `localhost`, `pool-maxxing.web.app`, `pool-maxxing.firebaseapp.com`. Add any preview-channel domain you test on in the console (Authentication → Settings → Authorized domains).
-- Firestore created in `us-central1`, rules deployed.
-- Seeded: `admins/tstefano87@gmail.com` and a `golfpool/state` with one player, Troy.
-
-To add a player until the Admin panel is ported: in the console, Firestore → `golfpool/state` → `users` map → add `{ email, inDraft: true }` under their name. To make someone an admin, also create `admins/{their lowercase email}`.
+- Firestore in `us-central1`. Rules deploy with the site when `master` changes (see the README).
 
 Optional: Authentication → Templates to set the sender name and edit the verification and reset emails.
-
-Redeploy rules after editing them:
-```bash
-firebase deploy --only firestore:rules
-```
