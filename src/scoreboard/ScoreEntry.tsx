@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Chip, IconButton, TextField } from '@mui/material';
+import { Alert, Button, Chip, IconButton, MenuItem, TextField } from '@mui/material';
 import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded';
 import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded';
 import { authMessage } from '../hooks/useAuth';
 import { saveCard, type EventDoc } from './events';
+import { ballHandicap, kindOf, matchBalls, scrambleHandicap, SESSION_KINDS, teamCardId } from './formats';
 import { HoleGrid } from './Leaderboard';
 import { cardLine, courseHandicap, toPar, type Card } from './scoring';
 
@@ -13,24 +14,57 @@ export function scorableUids(e: EventDoc, me: string) {
   return e.memberUids.filter((u) => u === me || e.scorers[u] === me);
 }
 
+/** A card this account can keep. `golfer`: a golfer's own card (with their handicap index);
+ *  otherwise a shared card (a scramble team or a Ryder Cup ball). `set` groups a match's balls. */
+export type Target = { id: string; label: string; ch: number; golfer: boolean; set?: string };
+
+export function entryTargets(e: EventDoc, cards: Record<string, Card>, me: string, name: (u: string) => string): Target[] {
+  const host = me === e.hostUid;
+  const ch = (u: string) => (e.handicaps ? courseHandicap(cards[u]?.index ?? null, e.course) : 0);
+  if (e.format === 'scramble')
+    return e.groups
+      .filter((g) => g.uids.length && (host || g.uids.includes(me)))
+      .map((g) => ({ id: teamCardId(g), label: g.name, ch: scrambleHandicap(g.uids.map(ch)), golfer: false }));
+  if (e.format === 'ryder' && e.ryder) {
+    const r = e.ryder;
+    return r.matches
+      .filter((m) => host || [...m.a, ...m.b].includes(me))
+      .flatMap((m) => {
+        const kind = kindOf(r, m);
+        const s = r.sessions.find((x) => x.id === m.session);
+        const set = (s?.name ?? SESSION_KINDS[kind].label) + ': ' + (m.a.map(name).join(' & ') || '—') + ' v ' + (m.b.map(name).join(' & ') || '—');
+        return matchBalls(m, kind).map((b) => ({ id: b.id, label: b.uids.map(name).join(' & ') || '—', ch: ballHandicap(kind, b.uids.map(ch)), golfer: false, set }));
+      });
+  }
+  const pctOf = e.format === 'bestball' ? 0.85 : 1;
+  return scorableUids(e, me).map((u) => ({ id: u, label: u === me ? 'You' : name(u), ch: Math.round(ch(u) * pctOf), golfer: true }));
+}
+
 const LABEL: Record<number, string> = { [-3]: 'Albatross', [-2]: 'Eagle', [-1]: 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Double', 3: 'Triple' };
 
 export function ScoreEntry({ e, cards, me, name }: { e: EventDoc; cards: Record<string, Card>; me: string; name: (uid: string) => string }) {
   const c = e.course;
   const n = c.par.length;
-  const mine = scorableUids(e, me);
-  const [who, setWho] = useState(mine.includes(me) ? me : mine[0]);
-  const card: Card = cards[who] ?? { uid: who, index: null, strokes: Array(n).fill(0) };
+  const targets = entryTargets(e, cards, me, name);
+  const sets = [...new Set(targets.flatMap((t) => (t.set ? [t.set] : [])))];
+  const [who, setWho] = useState(() => (targets.find((t) => t.id === me) ?? targets[0])?.id ?? '');
+  const target = targets.find((t) => t.id === who) ?? targets[0];
+  const set = target?.set;
+  const blank = (id: string): Card => ({ uid: id, index: null, strokes: Array(n).fill(0) });
+  const card: Card = cards[who] ?? blank(who);
+  // The handicap box edits a golfer card's own index, or yours when keeping a shared card.
+  const indexOwner = target?.golfer ? who : e.memberUids.includes(me) ? me : null;
+  const ownerCard = indexOwner ? cards[indexOwner] ?? blank(indexOwner) : null;
   const firstOpen = () => Math.max(0, card.strokes.findIndex((s) => !s));
   const [hole, setHole] = useState(firstOpen);
   const [err, setErr] = useState('');
-  const [indexText, setIndexText] = useState(card.index == null ? '' : String(card.index));
+  const [indexText, setIndexText] = useState(ownerCard?.index == null ? '' : String(ownerCard.index));
   useEffect(() => {
     setHole(firstOpen());
-    setIndexText(cards[who]?.index == null ? '' : String(cards[who]!.index));
+    setIndexText(ownerCard?.index == null ? '' : String(ownerCard.index));
   }, [who]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!mine.length) return <p className="card px-4 py-8 text-center text-gray-l">You're following this tournament. Golfers and their group scorers enter the scores.</p>;
+  if (!target) return <p className="card px-4 py-8 text-center text-gray-l">You're following this tournament. Golfers and their group scorers enter the scores.</p>;
   const isHost = me === e.hostUid;
   if (e.status !== 'live' && !isHost)
     return <p className="card px-4 py-8 text-center text-gray-l">{e.status === 'open' ? 'Scoring opens when the host starts the round.' : 'The round is final. Ask the host to fix any score.'}</p>;
@@ -43,24 +77,30 @@ export function ScoreEntry({ e, cards, me, name }: { e: EventDoc; cards: Record<
     save({ ...card, strokes: card.strokes.map((v, i) => (i === hole ? s : v)) });
     if (s && hole < n - 1) setHole(hole + 1);
   };
-  const canSetIndex = who === me || isHost;
+  const canSetIndex = indexOwner === me || (isHost && !!indexOwner);
   const saveIndex = () => {
     const v = indexText.trim() === '' ? null : Math.round(Number(indexText) * 10) / 10;
     if (v != null && (isNaN(v) || v < -10 || v > 54)) return setErr('A handicap index is between -10 and 54.');
-    if (v !== card.index) save({ ...card, index: v });
+    if (ownerCard && v !== ownerCard.index) save({ ...ownerCard, index: v });
   };
 
   const par = c.par[hole];
-  const line = cardLine(card, c, e.handicaps);
-  const ch = e.handicaps ? courseHandicap(card.index, c) : 0;
+  const ch = target.ch;
+  const line = cardLine(card, c, e.handicaps, ch);
   const choices = Array.from({ length: 6 }, (_, k) => par - 2 + k).filter((s) => s >= 1);
 
   return (
     <div className="flex flex-col gap-4">
-      {mine.length > 1 && (
+      {sets.length > 1 && (
+        <TextField select size="small" label="Match" value={set} onChange={(x) => setWho(targets.find((t) => t.set === x.target.value)!.id)}>
+          {sets.map((x) => <MenuItem key={x} value={x}>{x}</MenuItem>)}
+        </TextField>
+      )}
+      {sets.length === 1 && <p className="text-sm text-gray-l">{set}</p>}
+      {targets.filter((t) => t.set === set).length > 1 && (
         <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Whose card">
-          {mine.map((u) => (
-            <Chip key={u} role="radio" aria-checked={u === who} label={u === me ? 'You' : name(u)} color={u === who ? 'secondary' : 'default'} variant={u === who ? 'filled' : 'outlined'} onClick={() => setWho(u)} />
+          {targets.filter((t) => t.set === set).map((t) => (
+            <Chip key={t.id} role="radio" aria-checked={t.id === who} label={t.label} color={t.id === who ? 'secondary' : 'default'} variant={t.id === who ? 'filled' : 'outlined'} onClick={() => setWho(t.id)} />
           ))}
         </div>
       )}
@@ -118,15 +158,16 @@ export function ScoreEntry({ e, cards, me, name }: { e: EventDoc; cards: Record<
         </div>
       </div>
 
-      {e.handicaps && (
+      {e.handicaps && ownerCard && (
         <div className="card flex flex-wrap items-end gap-3 p-4">
           <TextField
-            size="small" label="Handicap index" value={indexText} disabled={!canSetIndex}
+            size="small" value={indexText} disabled={!canSetIndex}
             onChange={(x) => setIndexText(x.target.value.replace(/[^\d.+-]/g, '').slice(0, 5))}
             onBlur={saveIndex}
+            label={indexOwner === me ? 'Your handicap index' : 'Handicap index'}
             helperText={canSetIndex ? 'From your handicap service. Saved when you leave the box.' : 'Only the golfer or host sets this.'}
           />
-          <p className="pb-6 text-sm text-gray-l">Course handicap {card.index == null ? '—' : ch} on these tees</p>
+          <p className="pb-6 text-sm text-gray-l">{target.golfer ? 'Course handicap ' + (card.index == null ? '—' : courseHandicap(card.index, c)) + ' on these tees' : 'This card plays off ' + ch + ' (from its golfers\' handicaps)'}</p>
         </div>
       )}
     </div>

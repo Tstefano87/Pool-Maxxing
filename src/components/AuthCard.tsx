@@ -26,7 +26,7 @@ export function AuthCard({ title, intro, icon, children, footer }: {
             Set up a tournament at your course, invite the field, and watch scores land hole by hole as golfers enter them.
           </p>
         </div>
-        <p className="relative text-white/50">Stroke play, Stableford and match play</p>
+        <p className="relative text-white/50">Stroke play, Stableford, match play, best ball, scramble, skins and Ryder Cup</p>
       </section>
 
       <section className="flex flex-col items-center justify-center px-4 py-10 sm:px-8">

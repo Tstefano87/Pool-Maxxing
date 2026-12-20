@@ -1,13 +1,23 @@
 // Scoring for a tournament: course handicaps, stroke play (gross and net), Stableford and
-// match play. Pure functions; the pages and tests share them.
+// match play. Team formats, skins and the Ryder Cup are in formats.ts. Pure functions; the
+// pages and tests share them.
 
-export type Format = 'stroke' | 'stableford' | 'match';
+export type Format = 'stroke' | 'stableford' | 'match' | 'bestball' | 'scramble' | 'skins' | 'ryder';
 
 export const FORMATS: Record<Format, { label: string; how: string }> = {
   stroke: { label: 'Stroke play', how: 'Fewest strokes wins. With handicaps on, the leaderboard ranks by net score.' },
   stableford: { label: 'Stableford', how: 'Points per hole against par: 1 for bogey, 2 for par, 3 for birdie and so on. Most points wins.' },
   match: { label: 'Match play', how: 'Golfers play head to head within their group, hole by hole. Groups of 2 or 4 make 1 or 2 matches.' },
+  bestball: { label: 'Best ball', how: 'Each group is a team. Everyone plays their own ball and the best 1 or 2 scores on each hole count.' },
+  scramble: { label: 'Scramble', how: 'Each group is a team that plays one ball: everyone hits, the team picks the best shot. One card per team.' },
+  skins: { label: 'Skins', how: 'Up to 4 golfers. The lowest score on a hole, alone, wins its skin. Ties carry over or are lost.' },
+  ryder: { label: 'Ryder Cup', how: 'Two teams play matches over one or more sessions: singles, four-ball, foursomes or scramble. A win is 1 point, a halve ½.' },
 };
+
+/** Format settings: best scores counted (best ball), teams paired head to head, skins carry over. */
+export type Opts = { best: 1 | 2; h2h: boolean; carry: boolean };
+export const DEFAULT_OPTS: Opts = { best: 1, h2h: false, carry: true };
+export const TEAM_FORMATS: Format[] = ['bestball', 'scramble'];
 
 /** A course as one tournament plays it: one tee's numbers. */
 export type Course = {
@@ -61,9 +71,9 @@ export type Line = {
   ch: number;
 };
 
-/** One golfer's totals over the holes they've played. */
-export function cardLine(card: Card, c: Course, handicaps: boolean): Line {
-  const ch = handicaps ? courseHandicap(card.index, c) : 0;
+/** One golfer's (or team's) totals over the holes played. `ch` overrides the course handicap. */
+export function cardLine(card: Card, c: Course, handicaps: boolean, chOverride?: number): Line {
+  const ch = !handicaps ? 0 : chOverride ?? courseHandicap(card.index, c);
   let thru = 0, gross = 0, par = 0, rec = 0, points = 0;
   c.par.forEach((p, i) => {
     const s = card.strokes[i] ?? 0;
@@ -78,52 +88,70 @@ export function cardLine(card: Card, c: Course, handicaps: boolean): Line {
   return { uid: card.uid, thru, gross, grossToPar: gross - par, net: gross - rec, netToPar: gross - rec - par, points, ch };
 }
 
-export type Ranked = Line & { pos: string };
-
-/** Leaderboard for stroke play or Stableford: best first, ties share a place ("T3"), not started last. */
-export function leaderboard(format: Format, cards: Card[], c: Course, handicaps: boolean): Ranked[] {
-  const key = (l: Line) => (format === 'stableford' ? -l.points : handicaps ? l.netToPar : l.grossToPar);
-  const lines = cards.map((card) => cardLine(card, c, handicaps));
-  const started = lines.filter((l) => l.thru > 0).sort((a, b) => key(a) - key(b) || b.thru - a.thru);
-  const out: Ranked[] = started.map((l) => {
-    const first = started.findIndex((x) => key(x) === key(l));
-    const tied = started.filter((x) => key(x) === key(l)).length > 1;
-    return { ...l, pos: (tied ? 'T' : '') + (first + 1) };
-  });
-  return [...out, ...lines.filter((l) => l.thru === 0).map((l) => ({ ...l, pos: '—' }))];
+/** Places, best first: ties share a place ("T3"), those not started come last with "—". */
+export function rank<T>(rows: T[], key: (r: T) => number, thru: (r: T) => number): (T & { pos: string })[] {
+  const started = rows.filter((r) => thru(r) > 0).sort((a, b) => key(a) - key(b) || thru(b) - thru(a));
+  return [
+    ...started.map((r) => {
+      const first = started.findIndex((x) => key(x) === key(r));
+      const tied = started.filter((x) => key(x) === key(r)).length > 1;
+      return { ...r, pos: (tied ? 'T' : '') + (first + 1) };
+    }),
+    ...rows.filter((r) => thru(r) === 0).map((r) => ({ ...r, pos: '—' })),
+  ];
 }
 
-export type Match = { a: string; b: string; /** Holes ahead for a (negative: b leads). */ up: number; thru: number; done: boolean; label: string };
+export type Ranked = Line & { pos: string };
 
-/** Head-to-head matches: each group's golfers in pairs (1 v 2, 3 v 4). The higher handicap
- *  gets the difference in strokes on the hardest holes. A hole counts once both have a score. */
-export function matches(groups: Group[], cards: Record<string, Card>, c: Course, handicaps: boolean): Match[] {
+/** Leaderboard for stroke play or Stableford. */
+export function leaderboard(format: Format, cards: Card[], c: Course, handicaps: boolean): Ranked[] {
+  const key = (l: Line) => (format === 'stableford' ? -l.points : handicaps ? l.netToPar : l.grossToPar);
+  return rank(cards.map((card) => cardLine(card, c, handicaps)), key, (l) => l.thru);
+}
+
+/** One ball in a match or team: its strokes and the handicap strokes it plays off. */
+export type Ball = { strokes: number[]; ch: number };
+
+/** A side's score on hole i: the sum of its best `count` net balls, or null until every ball has a score. */
+export function sideHole(balls: Ball[], i: number, c: Course, count = 1) {
+  if (!balls.length || balls.some((b) => !b.strokes[i])) return null;
+  const nets = balls.map((b) => b.strokes[i] - strokesOn(i, b.ch, c)).sort((x, y) => x - y);
+  return nets.slice(0, Math.min(count, nets.length)).reduce((t, x) => t + x, 0);
+}
+
+export type MatchState = { /** Holes ahead for side a (negative: b leads). */ up: number; thru: number; done: boolean; label: string };
+
+/** Match play between two sides, off the lowest handicap: everyone else gets the difference on
+ *  the hardest holes. A hole counts once every ball has a score; the lower side score wins it. */
+export function playMatch(a: Ball[], b: Ball[], c: Course, count = 1): MatchState {
   const n = c.par.length;
-  const out: Match[] = [];
-  for (const g of groups) {
-    for (let k = 0; k + 1 < g.uids.length; k += 2) {
-      const [a, b] = [g.uids[k], g.uids[k + 1]];
-      const ca = cards[a], cb = cards[b];
-      const cha = handicaps && ca ? courseHandicap(ca.index, c) : 0;
-      const chb = handicaps && cb ? courseHandicap(cb.index, c) : 0;
-      const low = Math.min(cha, chb);
-      let up = 0, thru = 0, closed = '';
-      for (let i = 0; i < n && !closed; i++) {
-        const sa = ca?.strokes[i] ?? 0, sb = cb?.strokes[i] ?? 0;
-        if (!sa || !sb) continue;
-        thru++;
-        const na = sa - strokesOn(i, cha - low, c);
-        const nb = sb - strokesOn(i, chb - low, c);
-        up += na < nb ? 1 : na > nb ? -1 : 0;
-        const left = n - thru;
-        if (Math.abs(up) > left) closed = left ? Math.abs(up) + '&' + left : Math.abs(up) + ' UP';
-      }
-      const done = !!closed || thru === n;
-      const label = closed || (up === 0 ? (done ? 'Halved' : 'All square') : Math.abs(up) + ' UP') + (done || closed ? '' : thru ? ' thru ' + thru : '');
-      out.push({ a, b, up, thru, done, label: thru ? label : 'Not started' });
-    }
+  const low = Math.min(...[...a, ...b].map((x) => x.ch));
+  const off = (side: Ball[]) => side.map((x) => ({ ...x, ch: x.ch - low }));
+  const [sa, sb] = [off(a), off(b)];
+  let up = 0, thru = 0, closed = '';
+  for (let i = 0; i < n && !closed; i++) {
+    const na = sideHole(sa, i, c, count), nb = sideHole(sb, i, c, count);
+    if (na == null || nb == null) continue;
+    thru++;
+    up += na < nb ? 1 : na > nb ? -1 : 0;
+    const left = n - thru;
+    if (Math.abs(up) > left) closed = left ? Math.abs(up) + '&' + left : Math.abs(up) + ' UP';
   }
-  return out;
+  const done = !!closed || thru === n;
+  const label = closed || (up === 0 ? (done ? 'Halved' : 'All square') : Math.abs(up) + ' UP') + (done || closed ? '' : thru ? ' thru ' + thru : '');
+  return { up, thru, done, label: thru ? label : 'Not started' };
+}
+
+export type Match = MatchState & { a: string; b: string };
+
+/** Head-to-head matches: each group's golfers in pairs (1 v 2, 3 v 4), full handicaps. */
+export function matches(groups: Group[], cards: Record<string, Card>, c: Course, handicaps: boolean): Match[] {
+  const ball = (u: string): Ball => ({ strokes: cards[u]?.strokes ?? [], ch: handicaps ? courseHandicap(cards[u]?.index ?? null, c) : 0 });
+  return groups.flatMap((g) => {
+    const out: Match[] = [];
+    for (let k = 0; k + 1 < g.uids.length; k += 2) out.push({ a: g.uids[k], b: g.uids[k + 1], ...playMatch([ball(g.uids[k])], [ball(g.uids[k + 1])], c) });
+    return out;
+  });
 }
 
 /** -3 / E / +2 */

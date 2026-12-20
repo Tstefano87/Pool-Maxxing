@@ -5,7 +5,8 @@ rules_version = '2';
 // emailUids/{lowercase email}  { uid }: older accounts' email link, deleted with the account
 // admins/{lowercase email}     who counts as an admin
 // events/{eventId}             a tournament: course, format, players, groups and status
-// events/{eventId}/cards/{uid} one golfer's scorecard, entered live during the round
+// events/{eventId}/cards/{id}  a scorecard, entered live during the round: a golfer's (id = uid),
+//                              or a scramble team's or Ryder Cup ball's (ids listed in the event's `shared`)
 // eventCodes/{code}            { eventId }: finds a private tournament from its access code
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -107,12 +108,17 @@ service cloud.firestore {
     }
     function validEvent(d) {
       return d.keys().hasOnly(['name', 'hostUid', 'visibility', 'accessCode', 'maxPlayers', 'startsAt', 'format',
-                                'handicaps', 'course', 'memberUids', 'groups', 'scorers', 'status', 'createdAt', 'lastJoin'])
+                                'handicaps', 'course', 'memberUids', 'groups', 'scorers', 'status', 'createdAt', 'lastJoin',
+                                'opts', 'ryder', 'shared'])
         && d.name is string && d.name.size() > 0 && d.name.size() <= 80
         && d.maxPlayers is int && d.maxPlayers >= 2 && d.maxPlayers <= 144
         && d.memberUids is list && d.memberUids.size() <= d.maxPlayers
         && d.startsAt is timestamp
-        && d.format in ['stroke', 'stableford', 'match']
+        && d.format in ['stroke', 'stableford', 'match', 'bestball', 'scramble', 'skins', 'ryder']
+        && (d.format != 'skins' || d.maxPlayers <= 4)
+        && d.get('opts', {}) is map
+        && (d.get('ryder', null) == null || d.ryder is map)
+        && d.get('shared', {}) is map && d.get('shared', {}).size() <= 200
         && d.handicaps is bool
         && validCourse(d.course)
         && d.groups is list && d.groups.size() <= 72
@@ -129,6 +135,7 @@ service cloud.firestore {
         && request.resource.data.hostUid == request.auth.uid
         && request.resource.data.memberUids in [[], [request.auth.uid]]
         && request.resource.data.groups == [] && request.resource.data.scorers == {}
+        && request.resource.data.get('shared', {}) == {}
         && request.resource.data.status == 'open'
         && request.resource.data.createdAt == request.time
         && ((request.resource.data.visibility == 'public' && request.resource.data.accessCode == null)
@@ -164,8 +171,9 @@ service cloud.firestore {
 
       allow delete: if verified() && request.auth.uid == resource.data.hostUid;
 
-      // A card's strokes: one entry per hole, 0 = not played yet. Written by the golfer, the
-      // host, or the golfer's group scorer (who can't change the golfer's handicap index).
+      // A card's strokes: one entry per hole, 0 = not played yet. A golfer's card is written by
+      // the golfer, the host, or the golfer's group scorer (who can't change the handicap index).
+      // A shared card (scramble team, Ryder Cup ball) by the golfers listed for it, index null.
       // Golfers and scorers enter scores only while the round is live; the host any time.
       function validCard(d, e) {
         return d.keys().hasOnly(['index', 'strokes', 'updatedBy', 'updatedAt'])
@@ -184,6 +192,13 @@ service cloud.firestore {
                   && (request.auth.uid == uid
                       || (get(event(eventId)).data.scorers.get(uid, '') == request.auth.uid
                           && request.resource.data.index == (resource == null ? null : resource.data.index)))));
+        allow create, update: if verified()
+          && get(event(eventId)).data.get('shared', {}).get(uid, null) is list
+          && validCard(request.resource.data, get(event(eventId)).data)
+          && request.resource.data.index == null
+          && (request.auth.uid == get(event(eventId)).data.hostUid
+              || (get(event(eventId)).data.status == 'live'
+                  && request.auth.uid in get(event(eventId)).data.shared[uid]));
         allow delete: if verified() && request.auth.uid == get(event(eventId)).data.hostUid;
       }
     }

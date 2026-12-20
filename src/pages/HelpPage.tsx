@@ -34,6 +34,10 @@ export default function HelpPage() {
           <li><b>Stroke play</b>: fewest strokes. With handicaps on, the leaderboard ranks by net score to par.</li>
           <li><b>Stableford</b>: per hole, 2 points for a net par, 1 more for each stroke under, 1 less for each over, never below 0. Most points wins.</li>
           <li><b>Match play</b>: head to head in each group (1st v 2nd, 3rd v 4th). The higher handicap gets the difference in strokes on the hardest holes.</li>
+          <li><b>Best ball</b>: each group is a team and everyone plays their own ball. The best score, or best 2, on each hole counts, at 85% of each golfer's handicap. Teams can also play head to head (1st team v 2nd, 3rd v 4th).</li>
+          <li><b>Scramble</b>: each group is a team with one card. Anyone in the team can enter its scores. The team handicap is 35/15% of its golfers' handicaps for 2, 30/20/10% for 3 and 25/20/15/10% for 4, lowest first.</li>
+          <li><b>Skins</b>: up to 4 golfers. The lowest score on a hole, if nobody ties it, wins the skin. With carry-over on, a tied hole's skin rides on the next one.</li>
+          <li><b>Ryder Cup</b>: two teams play matches over one or more sessions: singles, four-ball (90% handicaps), foursomes (half the pair's total) or scramble. A win scores 1 point and a halve ½. The host picks the teams and the matches in Manage. In four-ball, enter a score for both partners on every hole; if one picks up, enter a high score.</li>
         </ul>
       </Section>
       <Section title="Leaderboard not updating?">

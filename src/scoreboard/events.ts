@@ -1,13 +1,15 @@
 // Tournaments in Firestore (see firestore.rules):
 //   events/{id}              the tournament: course, format, players, groups, status
-//   events/{id}/cards/{uid}  one golfer's scorecard, updated live as holes are entered
+//   events/{id}/cards/{id}   a scorecard, updated live as holes are entered: a golfer's (id = uid),
+//                            a scramble team's or a Ryder Cup ball's (ids in the tournament's `shared`)
 //   eventCodes/{code}        { eventId }: finds a private tournament from its access code
 import {
   arrayRemove, arrayUnion, collection, doc, getDoc, getDocs, onSnapshot, query,
   serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import type { Card, Course, Format, Group } from './scoring';
+import { sharedCards, type Ryder } from './formats';
+import { DEFAULT_OPTS, type Card, type Course, type Format, type Group, type Opts } from './scoring';
 
 export const EVENTS = 'events';
 export const EVENT_CODES = 'eventCodes';
@@ -34,9 +36,14 @@ export type EventDoc = {
   scorers: Record<string, string>;
   /** open: taking players; live: scoring; done: final. */
   status: Status;
+  opts: Opts;
+  /** Teams, sessions and matches of a Ryder Cup; null for other formats. */
+  ryder: Ryder | null;
+  /** Shared card id → golfers who may write it (from the groups or Ryder Cup matches). */
+  shared: Record<string, string[]>;
 };
 
-export type NewEvent = Pick<EventDoc, 'name' | 'visibility' | 'maxPlayers' | 'startsAt' | 'format' | 'handicaps' | 'course'> & { playing: boolean };
+export type NewEvent = Pick<EventDoc, 'name' | 'visibility' | 'maxPlayers' | 'startsAt' | 'format' | 'handicaps' | 'course' | 'opts' | 'ryder'> & { playing: boolean };
 
 const appError = (code: string) => Object.assign(new Error(code), { code });
 
@@ -60,6 +67,9 @@ export function fromDoc(id: string, d: any): EventDoc {
     memberUids: d.memberUids ?? [],
     groups: d.groups ?? [],
     scorers: d.scorers ?? {},
+    opts: { ...DEFAULT_OPTS, ...d.opts },
+    ryder: d.ryder ?? null,
+    shared: d.shared ?? {},
   };
 }
 
@@ -86,6 +96,9 @@ export async function createEvent(e: NewEvent, uid: string) {
       memberUids: e.playing ? [uid] : [],
       groups: [],
       scorers: {},
+      opts: e.opts,
+      ryder: e.format === 'ryder' ? e.ryder : null,
+      shared: {},
       status: 'open',
       createdAt: serverTimestamp(),
     });
@@ -146,12 +159,27 @@ export async function leaveEvent(id: string, uid: string) {
   await updateDoc(doc(db, EVENTS, id), { memberUids: arrayRemove(uid) });
 }
 
-/** Host changes: settings, players, groups (scorers follow the groups), status. */
-export async function updateEvent(id: string, patch: Partial<Pick<EventDoc, 'name' | 'maxPlayers' | 'startsAt' | 'format' | 'handicaps' | 'course' | 'memberUids' | 'groups' | 'status'>>) {
-  const data: Record<string, unknown> = { ...patch };
+type Patch = Partial<Pick<EventDoc, 'name' | 'maxPlayers' | 'startsAt' | 'format' | 'handicaps' | 'course' | 'memberUids' | 'groups' | 'status' | 'opts' | 'ryder'>>;
+
+/** Host changes: settings, players, groups and Ryder Cup matches (scorers and shared cards follow them), status. */
+export async function updateEvent(e: EventDoc, patch: Patch) {
+  const next = { ...e, ...patch };
+  const data: Record<string, unknown> = { ...patch, shared: sharedCards(next.format, next.groups, next.ryder) };
   if (patch.startsAt) data.startsAt = Timestamp.fromDate(patch.startsAt);
   if (patch.groups) data.scorers = scorersOf(patch.groups);
-  await updateDoc(doc(db, EVENTS, id), data);
+  await updateDoc(doc(db, EVENTS, e.id), data);
+}
+
+/** Takes a golfer out of the tournament, its groups and its Ryder Cup teams and matches. */
+export function withoutGolfer(e: EventDoc, u: string): Patch {
+  const drop = (xs: string[]) => xs.filter((x) => x !== u);
+  const side = { ...e.ryder?.side };
+  delete side[u];
+  return {
+    memberUids: drop(e.memberUids),
+    groups: e.groups.map((g) => ({ ...g, uids: drop(g.uids), scorerUid: g.scorerUid === u ? drop(g.uids)[0] ?? '' : g.scorerUid })),
+    ...(e.ryder && { ryder: { ...e.ryder, side, matches: e.ryder.matches.map((m) => ({ ...m, a: drop(m.a), b: drop(m.b) })) } }),
+  };
 }
 
 export async function deleteEvent(e: EventDoc) {
@@ -162,7 +190,7 @@ export async function deleteEvent(e: EventDoc) {
   await batch.commit();
 }
 
-/** Saves a golfer's card (by the golfer, their group's scorer or the host). */
+/** Saves a card: a golfer's (by them, their group's scorer or the host) or a shared one (index null). */
 export async function saveCard(eventId: string, card: Card, byUid: string) {
   await setDoc(doc(db, EVENTS, eventId, 'cards', card.uid), {
     index: card.index,

@@ -6,7 +6,9 @@ import { ChoiceCards } from '../components/ChoiceCards';
 import { authMessage, useAuth } from '../hooks/useAuth';
 import { CourseEditor, courseProblem } from '../scoreboard/CourseEditor';
 import { createEvent, MAX_PLAYERS, type Visibility } from '../scoreboard/events';
-import { FORMATS, type Course, type Format } from '../scoreboard/scoring';
+import { FormatOptions } from '../scoreboard/FormatSetup';
+import { newRyder } from '../scoreboard/formats';
+import { DEFAULT_OPTS, FORMATS, type Course, type Format, type Opts } from '../scoreboard/scoring';
 
 function Section({ title, sub, children }: { title: string; sub?: string; children: ReactNode }) {
   return (
@@ -33,6 +35,8 @@ export default function CreateTournamentPage() {
   const [maxPlayers, setMaxPlayers] = useState('16');
   const [format, setFormat] = useState<Format>('stroke');
   const [handicaps, setHandicaps] = useState(true);
+  const [opts, setOpts] = useState<Opts>(DEFAULT_OPTS);
+  const [teams, setTeams] = useState<[string, string]>(['USA', 'Europe']);
   const [playing, setPlaying] = useState(true);
   const [course, setCourse] = useState<Course | null>(null);
   const [busy, setBusy] = useState(false);
@@ -43,7 +47,8 @@ export default function CreateTournamentPage() {
   const problems = {
     name: name.trim() ? '' : 'Name the tournament.',
     start: start && !isNaN(new Date(start).getTime()) ? '' : 'Pick a start time.',
-    max: Number.isInteger(max) && max >= 2 && max <= MAX_PLAYERS ? '' : 'Between 2 and ' + MAX_PLAYERS + ' golfers.',
+    max: !(Number.isInteger(max) && max >= 2 && max <= MAX_PLAYERS) ? 'Between 2 and ' + MAX_PLAYERS + ' golfers.' : format === 'skins' && max > 4 ? 'Skins is for 2 to 4 golfers.' : '',
+    teams: format === 'ryder' && !teams.every((t) => t.trim()) ? 'Name both teams.' : '',
     course: courseProblem(course),
   };
   const firstProblem = Object.values(problems).find(Boolean);
@@ -55,7 +60,8 @@ export default function CreateTournamentPage() {
     setBusy(true);
     setErr('');
     try {
-      const id = await createEvent({ name, visibility, maxPlayers: max, startsAt: new Date(start), format, handicaps, course: course!, playing }, session!.uid);
+      const ryder = format === 'ryder' ? { ...newRyder(), teams: [teams[0].trim(), teams[1].trim()] as [string, string] } : null;
+      const id = await createEvent({ name, visibility, maxPlayers: max, startsAt: new Date(start), format, handicaps, opts, ryder, course: course!, playing }, session!.uid);
       navigate('/t/' + id + '/manage');
     } catch (e) {
       setErr(authMessage(e));
@@ -86,7 +92,26 @@ export default function CreateTournamentPage() {
       </Section>
 
       <Section title="Format">
-        <ChoiceCards<Format> label="Format" columns={3} value={format} onChange={setFormat} options={(Object.keys(FORMATS) as Format[]).map((k) => ({ value: k, title: FORMATS[k].label, body: FORMATS[k].how }))} />
+        <ChoiceCards<Format>
+          label="Format" columns={3} value={format}
+          onChange={(f) => {
+            setFormat(f);
+            if (f === 'skins' && max > 4) setMaxPlayers('4');
+          }}
+          options={(Object.keys(FORMATS) as Format[]).map((k) => ({ value: k, title: FORMATS[k].label, body: FORMATS[k].how }))}
+        />
+        <FormatOptions format={format} opts={opts} onChange={setOpts} />
+        {format === 'ryder' && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {([0, 1] as const).map((k) => (
+              <TextField
+                key={k} label={'Team ' + (k + 1)} value={teams[k]} error={tried && !teams[k].trim()}
+                onChange={(x) => setTeams(k ? [teams[0], x.target.value.slice(0, 30)] : [x.target.value.slice(0, 30), teams[1]])}
+                helperText={k ? 'You pick the teams and set the matches once golfers join.' : ' '}
+              />
+            ))}
+          </div>
+        )}
         <FormControlLabel
           control={<Switch checked={handicaps} onChange={(e) => setHandicaps(e.target.checked)} color="secondary" />}
           label={handicaps ? 'Handicaps on: golfers get strokes from their handicap index' : 'Handicaps off: gross scores only'}

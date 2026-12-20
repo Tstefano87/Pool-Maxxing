@@ -82,6 +82,9 @@ describe('creating tournaments', () => {
     await assertFails(setDoc(doc(user('ann'), 'events/e4'), eventData({ memberUids: ['ann', 'bob'] })));
     await assertFails(setDoc(doc(user('ann'), 'events/e5'), eventData({ course: { ...course, par: Array(12).fill(4) } })));
     await assertFails(setDoc(doc(user('ann'), 'events/e6'), eventData({ maxPlayers: 500 })));
+    await assertFails(setDoc(doc(user('ann'), 'events/e8'), eventData({ format: 'skins', maxPlayers: 5 })));
+    await assertSucceeds(setDoc(doc(user('ann'), 'events/e9'), eventData({ format: 'skins', maxPlayers: 4, opts: { best: 1, h2h: false, carry: true } })));
+    await assertFails(setDoc(doc(user('ann'), 'events/e10'), eventData({ format: 'scramble', shared: { 't-g1': ['ann'] } }))); // shared cards come from groups, later
     await assertFails(setDoc(doc(env.authenticatedContext('eve', { email: 'eve@x.test', email_verified: false }).firestore(), 'events/e7'), eventData({ hostUid: 'eve', memberUids: [] })));
   });
   it('a private one claims its access code in the same write', async () => {
@@ -149,6 +152,18 @@ describe('scorecards', () => {
     await seed((db) => updateDoc(doc(db, 'events/e'), { status: 'done' }));
     await assertFails(setDoc(doc(user('bob'), 'events/e/cards/bob'), card('bob')));
     await assertSucceeds(setDoc(doc(user('ann'), 'events/e/cards/bob'), card('ann', { strokes: strokes(3) })));
+  });
+  it('a shared card (scramble team, Ryder Cup ball) is kept by the golfers listed for it, without a handicap', async () => {
+    await seed((db) => updateDoc(doc(db, 'events/e'), { format: 'scramble', shared: { 't-g1': ['bob', 'cy'] } }));
+    const team = (by: string, extra: object = {}) => card(by, { index: null, ...extra });
+    await assertSucceeds(setDoc(doc(user('bob'), 'events/e/cards/t-g1'), team('bob')));
+    await assertSucceeds(setDoc(doc(user('cy'), 'events/e/cards/t-g1'), team('cy', { strokes: strokes(3) })));
+    await assertFails(setDoc(doc(user('cy'), 'events/e/cards/t-g1'), team('cy', { index: 5 })));
+    await assertFails(setDoc(doc(user('zed'), 'events/e/cards/t-g1'), team('zed')));
+    await assertFails(setDoc(doc(user('bob'), 'events/e/cards/t-g2'), team('bob')));
+    await seed((db) => updateDoc(doc(db, 'events/e'), { status: 'done' }));
+    await assertFails(setDoc(doc(user('bob'), 'events/e/cards/t-g1'), team('bob')));
+    await assertSucceeds(setDoc(doc(user('ann'), 'events/e/cards/t-g1'), team('ann')));
   });
   it('anyone who can see the tournament watches the scores', async () => {
     await assertSucceeds(getDocs(collection(user('zed'), 'events/e/cards')));

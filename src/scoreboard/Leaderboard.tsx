@@ -1,11 +1,12 @@
 import { Fragment, useState } from 'react';
 import { Avatar } from '../components/Avatar';
 import type { Profile } from '../domain/profile';
+import { RyderBoard, SkinsBoard, TeamBoard } from './Boards';
 import type { EventDoc } from './events';
 import { courseHandicap, leaderboard, matches, strokesOn, toPar, type Card, type Course } from './scoring';
 
-type Names = { name: (uid: string) => string; byUid: Record<string, Profile | null> };
-const emptyCard = (uid: string, c: Course): Card => ({ uid, index: null, strokes: Array(c.par.length).fill(0) });
+export type Names = { name: (uid: string) => string; byUid: Record<string, Profile | null> };
+export const emptyCard = (uid: string, c: Course): Card => ({ uid, index: null, strokes: Array(c.par.length).fill(0) });
 
 /** Score shape by result: circle under par, square over, as on a printed card. */
 export function strokeShape(s: number, par: number) {
@@ -54,7 +55,7 @@ export function HoleGrid({ card, course, ch }: { card: Card; course: Course; ch:
   );
 }
 
-function Player({ uid, names }: { uid: string; names: Names }) {
+export function Player({ uid, names }: { uid: string; names: Names }) {
   const p = names.byUid[uid];
   return (
     <span className="flex min-w-0 items-center gap-2.5">
@@ -70,6 +71,10 @@ export function Leaderboard({ e, cards, names, me }: { e: EventDoc; cards: Recor
   const all = e.memberUids.map((u) => cards[u] ?? emptyCard(u, c));
 
   if (!e.memberUids.length) return <p className="card px-4 py-10 text-center text-gray-l">No golfers yet. The leaderboard fills in as golfers join and enter scores.</p>;
+
+  if (e.format === 'ryder') return <RyderBoard e={e} cards={cards} names={names} me={me} />;
+  if (e.format === 'bestball' || e.format === 'scramble') return <TeamBoard e={e} cards={cards} names={names} me={me} />;
+  if (e.format === 'skins') return <SkinsBoard e={e} cards={cards} names={names} me={me} />;
 
   if (e.format === 'match') {
     const ms = matches(e.groups, Object.fromEntries(all.map((x) => [x.uid, x])), c, e.handicaps);

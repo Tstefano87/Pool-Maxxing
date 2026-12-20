@@ -82,7 +82,7 @@ export default function TournamentPage() {
       {myGroup && (
         <p className="mb-4 text-sm text-gray-l">
           You're in {myGroup.name}{myGroup.teeTime && ', teeing off ' + myGroup.teeTime} with {myGroup.uids.filter((u) => u !== me).map(names.name).join(', ') || 'nobody else yet'}.
-          {myGroup.scorerUid === me && myGroup.uids.length > 1 && ' You keep the group’s card.'}
+          {myGroup.scorerUid === me && myGroup.uids.length > 1 && e.format !== 'scramble' && ' You keep the group’s card.'}
         </p>
       )}
 

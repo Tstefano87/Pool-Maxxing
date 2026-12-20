@@ -5,8 +5,10 @@ import ContentCopyRounded from '@mui/icons-material/ContentCopyRounded';
 import PersonRemoveRounded from '@mui/icons-material/PersonRemoveRounded';
 import { authMessage } from '../hooks/useAuth';
 import { CourseEditor, courseProblem } from './CourseEditor';
-import { deleteEvent, MAX_PLAYERS, updateEvent, type EventDoc, type Status } from './events';
-import { FORMATS, type Card, type Course, type Format, type Group } from './scoring';
+import { deleteEvent, MAX_PLAYERS, updateEvent, withoutGolfer, type EventDoc, type Status } from './events';
+import { FormatOptions, RyderSetup } from './FormatSetup';
+import { newRyder } from './formats';
+import { FORMATS, TEAM_FORMATS, type Card, type Course, type Format, type Group } from './scoring';
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -32,6 +34,8 @@ export function autoGroups(uids: string[], size: number): Group[] {
 function Groups({ e, name, run }: { e: EventDoc; name: (u: string) => string; run: (fn: () => Promise<unknown>, msg: string) => void }) {
   const [groups, setGroups] = useState<Group[]>(e.groups);
   const [size, setSize] = useState(e.format === 'match' ? 2 : 4);
+  const teams = TEAM_FORMATS.includes(e.format);
+  const scorer = e.format !== 'scramble';
   const dirty = JSON.stringify(groups) !== JSON.stringify(e.groups);
   const groupOf = (u: string) => groups.find((g) => g.uids.includes(u))?.id ?? '';
   const move = (u: string, to: string) =>
@@ -45,26 +49,30 @@ function Groups({ e, name, run }: { e: EventDoc; name: (u: string) => string; ru
   const unplaced = e.memberUids.filter((u) => !groupOf(u));
 
   return (
-    <Section title="Groups and scorers">
+    <Section title={teams ? 'Teams' : 'Groups and scorers'}>
       <p className="text-sm text-gray-l">
-        Each group's scorer can enter scores for everyone in the group; golfers can still keep their own.
+        {teams && 'Each group is a team. '}
+        {scorer ? "Each group's scorer can enter scores for everyone in the group; golfers can still keep their own." : 'Everyone in a team can enter the team’s scores.'}
         {e.format === 'match' && ' In match play the 1st golfer in a group plays the 2nd, and the 3rd plays the 4th.'}
+        {teams && e.opts.h2h && ' Head to head, the 1st team plays the 2nd and the 3rd plays the 4th.'}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <TextField select size="small" label="Per group" value={size} onChange={(x) => setSize(Number(x.target.value))} sx={{ width: 120 }}>
           {[1, 2, 3, 4, 5].map((n) => <MenuItem key={n} value={n}>{n}</MenuItem>)}
         </TextField>
-        <Button variant="outlined" color="secondary" disabled={!e.memberUids.length} onClick={() => setGroups(autoGroups(e.memberUids, size))}>Make groups in join order</Button>
-        <Button color="inherit" onClick={() => setGroups((gs) => [...gs, { id: 'g' + Date.now().toString(36), name: 'Group ' + (gs.length + 1), teeTime: '', uids: [], scorerUid: '' }])}>Add a group</Button>
+        <Button variant="outlined" color="secondary" disabled={!e.memberUids.length} onClick={() => setGroups(autoGroups(e.memberUids, size))}>Make {teams ? 'teams' : 'groups'} in join order</Button>
+        <Button color="inherit" onClick={() => setGroups((gs) => [...gs, { id: 'g' + Date.now().toString(36), name: (teams ? 'Team ' : 'Group ') + (gs.length + 1), teeTime: '', uids: [], scorerUid: '' }])}>Add a {teams ? 'team' : 'group'}</Button>
       </div>
       {groups.map((g) => (
         <div key={g.id} className="rounded-lg border border-line">
-          <div className="grid gap-3 border-b border-line bg-bg3 p-3 sm:grid-cols-[1fr_8rem_1fr_auto]">
+          <div className={'grid gap-3 border-b border-line bg-bg3 p-3 ' + (scorer ? 'sm:grid-cols-[1fr_8rem_1fr_auto]' : 'sm:grid-cols-[1fr_8rem_auto]')}>
             <TextField size="small" label="Name" value={g.name} onChange={(x) => patch(g.id, { name: x.target.value.slice(0, 40) })} />
             <TextField size="small" label="Tee time" value={g.teeTime} placeholder="8:10" onChange={(x) => patch(g.id, { teeTime: x.target.value.slice(0, 10) })} />
-            <TextField select size="small" label="Scorer" value={g.uids.includes(g.scorerUid) ? g.scorerUid : ''} onChange={(x) => patch(g.id, { scorerUid: x.target.value })}>
-              {g.uids.map((u) => <MenuItem key={u} value={u}>{name(u)}</MenuItem>)}
-            </TextField>
+            {scorer && (
+              <TextField select size="small" label="Scorer" value={g.uids.includes(g.scorerUid) ? g.scorerUid : ''} onChange={(x) => patch(g.id, { scorerUid: x.target.value })}>
+                {g.uids.map((u) => <MenuItem key={u} value={u}>{name(u)}</MenuItem>)}
+              </TextField>
+            )}
             <Button size="small" color="inherit" onClick={() => setGroups((gs) => gs.filter((x) => x.id !== g.id))}>Remove</Button>
           </div>
           <ol className="divide-y divide-line">
@@ -72,7 +80,7 @@ function Groups({ e, name, run }: { e: EventDoc; name: (u: string) => string; ru
               <li key={u} className="flex items-center gap-3 px-3 py-1.5 text-sm">
                 <span className="w-5 text-right text-gray-l tabular-nums">{i + 1}</span>
                 <span className="min-w-0 flex-1 truncate">{name(u)}</span>
-                <TextField select size="small" value={g.id} onChange={(x) => move(u, x.target.value)} sx={{ minWidth: 140 }} slotProps={{ htmlInput: { 'aria-label': 'Group for ' + name(u) } }}>
+                <TextField select size="small" value={g.id} onChange={(x) => move(u, x.target.value)} fullWidth={false} sx={{ width: 140 }} slotProps={{ htmlInput: { 'aria-label': 'Group for ' + name(u) } }}>
                   {groups.map((o) => <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>)}
                   <MenuItem value="">No group</MenuItem>
                 </TextField>
@@ -89,7 +97,7 @@ function Groups({ e, name, run }: { e: EventDoc; name: (u: string) => string; ru
             {unplaced.map((u) => (
               <li key={u} className="flex items-center gap-3">
                 <span className="min-w-0 flex-1 truncate">{name(u)}</span>
-                <TextField select size="small" value="" onChange={(x) => move(u, x.target.value)} sx={{ minWidth: 140 }} slotProps={{ htmlInput: { 'aria-label': 'Group for ' + name(u) } }}>
+                <TextField select size="small" value="" onChange={(x) => move(u, x.target.value)} fullWidth={false} sx={{ width: 140 }} slotProps={{ htmlInput: { 'aria-label': 'Group for ' + name(u) } }}>
                   {groups.map((o) => <MenuItem key={o.id} value={o.id}>{o.name}</MenuItem>)}
                 </TextField>
               </li>
@@ -99,7 +107,7 @@ function Groups({ e, name, run }: { e: EventDoc; name: (u: string) => string; ru
       )}
       <div className="flex justify-end gap-2">
         {dirty && <Button color="inherit" onClick={() => setGroups(e.groups)}>Undo changes</Button>}
-        <Button variant="contained" disabled={!dirty} onClick={() => run(() => updateEvent(e.id, { groups: groups.filter((g) => g.uids.length || g.name) }), 'Groups saved.')}>Save groups</Button>
+        <Button variant="contained" disabled={!dirty} onClick={() => run(() => updateEvent(e, { groups: groups.filter((g) => g.uids.length || g.name) }), teams ? 'Teams saved.' : 'Groups saved.')}>Save {teams ? 'teams' : 'groups'}</Button>
       </div>
     </Section>
   );
@@ -109,7 +117,7 @@ export function Manage({ e, cards, name }: { e: EventDoc; cards: Record<string, 
   const navigate = useNavigate();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirm, setConfirm] = useState<null | 'delete' | Status>(null);
-  const [s, setS] = useState({ name: e.name, start: localInput(e.startsAt), max: String(e.maxPlayers), format: e.format, handicaps: e.handicaps });
+  const [s, setS] = useState({ name: e.name, start: localInput(e.startsAt), max: String(e.maxPlayers), format: e.format, handicaps: e.handicaps, opts: e.opts });
   const [course, setCourse] = useState<Course | null>(e.course);
   const scored = Object.values(cards).some((c) => c.strokes.some(Boolean));
 
@@ -128,6 +136,7 @@ export function Manage({ e, cards, name }: { e: EventDoc; cards: Record<string, 
   const problem =
     !s.name.trim() ? 'Name the tournament.'
       : !(Number.isInteger(max) && max >= Math.max(2, e.memberUids.length) && max <= MAX_PLAYERS) ? 'Golfers: between ' + Math.max(2, e.memberUids.length) + ' and ' + MAX_PLAYERS + '.'
+        : s.format === 'skins' && max > 4 ? 'Skins is for up to 4 golfers.'
         : courseProblem(course) || (holesChanged && scored ? 'Scores are already in, so the course must keep ' + e.course.par.length + ' holes.' : '');
   const invite = window.location.origin + '/t/' + e.id;
   const copy = (text: string) => navigator.clipboard.writeText(text).then(() => setMsg({ ok: true, text: 'Copied.' }), () => setMsg({ ok: false, text: 'Copy failed; select the text instead.' }));
@@ -171,7 +180,7 @@ export function Manage({ e, cards, name }: { e: EventDoc; cards: Record<string, 
               <li key={u} className="flex items-center gap-3 py-1.5">
                 <span className="min-w-0 flex-1 truncate">{name(u)}{u === e.hostUid && <span className="ml-2 text-xs text-gray-l">host</span>}</span>
                 <Tooltip title="Remove from the tournament">
-                  <IconButton size="small" aria-label={'Remove ' + name(u)} onClick={() => run(() => updateEvent(e.id, { memberUids: e.memberUids.filter((x) => x !== u), groups: e.groups.map((g) => ({ ...g, uids: g.uids.filter((x) => x !== u), scorerUid: g.scorerUid === u ? g.uids.find((x) => x !== u) ?? '' : g.scorerUid })) }), 'Removed ' + name(u) + '.')}>
+                  <IconButton size="small" aria-label={'Remove ' + name(u)} onClick={() => run(() => updateEvent(e, withoutGolfer(e, u)), 'Removed ' + name(u) + '.')}>
                     <PersonRemoveRounded fontSize="small" />
                   </IconButton>
                 </Tooltip>
@@ -183,7 +192,13 @@ export function Manage({ e, cards, name }: { e: EventDoc; cards: Record<string, 
         )}
       </Section>
 
-      <Groups key={JSON.stringify(e.groups)} e={e} name={name} run={run} />
+      {e.format === 'ryder' && e.ryder ? (
+        <Section title="Ryder Cup teams and matches">
+          <RyderSetup key={JSON.stringify(e.ryder)} e={e} name={name} run={run} />
+        </Section>
+      ) : (
+        <Groups key={JSON.stringify(e.groups)} e={e} name={name} run={run} />
+      )}
 
       <Section title="Settings">
         <div className="grid gap-4 sm:grid-cols-2">
@@ -194,13 +209,14 @@ export function Manage({ e, cards, name }: { e: EventDoc; cards: Record<string, 
             {(Object.keys(FORMATS) as Format[]).map((k) => <MenuItem key={k} value={k}>{FORMATS[k].label}</MenuItem>)}
           </TextField>
         </div>
+        <FormatOptions format={s.format} opts={s.opts} onChange={(opts) => setS({ ...s, opts })} />
         <FormControlLabel control={<Switch checked={s.handicaps} onChange={(x) => setS({ ...s, handicaps: x.target.checked })} color="secondary" />} label="Use handicaps (net scoring)" />
         <CourseEditor value={course} onChange={setCourse} />
         <div className="flex flex-wrap items-center justify-end gap-3">
           {problem && <span className="mr-auto text-sm text-red-l">{problem}</span>}
           <Button
             variant="contained" disabled={!!problem}
-            onClick={() => run(() => updateEvent(e.id, { name: s.name.trim(), startsAt: new Date(s.start), maxPlayers: max, format: s.format, handicaps: s.handicaps, course: course! }), 'Settings saved.')}
+            onClick={() => run(() => updateEvent(e, { name: s.name.trim(), startsAt: new Date(s.start), maxPlayers: max, format: s.format, handicaps: s.handicaps, opts: s.opts, course: course!, ...(s.format === 'ryder' && !e.ryder && { ryder: newRyder() }) }), 'Settings saved.')}
           >
             Save settings
           </Button>
@@ -222,7 +238,7 @@ export function Manage({ e, cards, name }: { e: EventDoc; cards: Record<string, 
               const c = confirm;
               setConfirm(null);
               if (c === 'delete') run(() => deleteEvent(e).then(() => navigate('/')), 'Deleted.');
-              else if (c) run(() => updateEvent(e.id, { status: c }), c === 'live' ? 'The round is live.' : 'The leaderboard is final.');
+              else if (c) run(() => updateEvent(e, { status: c }), c === 'live' ? 'The round is live.' : 'The leaderboard is final.');
             }}
           >
             {confirm === 'delete' ? 'Delete' : step.label}

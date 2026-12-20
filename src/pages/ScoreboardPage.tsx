@@ -2,13 +2,15 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { Loading } from '../components/guards';
 import { useEvent, useProfiles } from '../scoreboard/hooks';
+import { TEAM_COLORS } from '../scoreboard/Boards';
+import { pts, ryderPoints, SESSION_KINDS, skins, teamBoard, teamMatches } from '../scoreboard/formats';
 import { strokeShape } from '../scoreboard/Leaderboard';
-import { leaderboard, matches, toPar, type Card } from '../scoreboard/scoring';
-import { FORMATS } from '../scoreboard/scoring';
+import { cardLine, FORMATS, leaderboard, matches, rank, toPar, type Card } from '../scoreboard/scoring';
 
 // Full-screen leaderboard for a TV: no app frame or controls. Sizes are in vh so it fills any
 // screen. A field longer than one screen pages through on its own. Double-click for full screen.
 const ROWS = 12;
+const MATCHES = 8;
 const PAGE_MS = 12_000;
 
 /** Keeps the screen awake where the browser allows it (TV browsers and laptops otherwise dim). */
@@ -47,11 +49,72 @@ export default function ScoreboardPage() {
   return <ScoreboardView e={e} cards={cards} name={names.name} />;
 }
 
+/** One row of the TV table: a golfer or a team, with a score per hole. */
+type Row = { key: string; pos: string; name: string; sub?: string; score: string; under: boolean; thru: string; holes: (number | null)[]; won?: boolean[]; total: string };
+type Versus = { key: string; a: string; b: string; label: string; up: number; done: boolean; title?: string };
+/** What one screen shows; long fields page through several. */
+type Screen = { kind: 'table'; rows: Row[]; scoreLabel: string; nameLabel: string; parTimes: number } | { kind: 'versus'; items: Versus[] } | { kind: 'empty'; text: string };
+
+const chunk = <T,>(xs: T[], n: number) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+const thruText = (thru: number, n: number) => (thru === n ? 'F' : thru ? String(thru) : '');
+
+function screensFor(e: Ev, cards: Record<string, Card>, name: (u: string) => string): Screen[] {
+  const c = e.course;
+  const n = c.par.length;
+  const all: Card[] = e.memberUids.map((u) => cards[u] ?? { uid: u, index: null, strokes: Array(n).fill(0) });
+  const byUid = Object.fromEntries(all.map((x) => [x.uid, x]));
+  const tables = (rows: Row[], scoreLabel: string, nameLabel = 'Golfer', parTimes = 1): Screen[] => chunk(rows, ROWS).map((rs) => ({ kind: 'table', rows: rs, scoreLabel, nameLabel, parTimes }));
+  const versus = (items: Versus[]): Screen[] => chunk(items, MATCHES).map((xs) => ({ kind: 'versus', items: xs }));
+  if (!e.memberUids.length) return [{ kind: 'empty', text: 'Waiting for golfers to join' }];
+
+  if (e.format === 'ryder') {
+    const r = e.ryder;
+    if (!r?.matches.length) return [{ kind: 'empty', text: 'Matches appear once the host sets them' }];
+    const p = ryderPoints(r, cards, c, e.handicaps);
+    const side = (uids: string[]) => uids.map(name).join(' & ') || '—';
+    return versus(p.results.map(({ m, s }) => {
+      const sess = r.sessions.find((x) => x.id === m.session);
+      return { key: m.id, a: side(m.a), b: side(m.b), label: s.label, up: s.up, done: s.done, title: sess ? sess.name + ' · ' + SESSION_KINDS[sess.kind].label : '' };
+    }));
+  }
+  if (e.format === 'match') {
+    const ms = matches(e.groups, byUid, c, e.handicaps).map((m) => ({ key: m.a + m.b, a: name(m.a), b: name(m.b), label: m.label, up: m.up, done: m.done }));
+    return ms.length ? versus(ms) : [{ kind: 'empty', text: 'Matches appear once the host makes groups' }];
+  }
+  if (e.format === 'bestball' || e.format === 'scramble') {
+    const count = e.format === 'bestball' ? e.opts.best : 1;
+    const rows = teamBoard(e.format, e.groups, cards, c, e.handicaps, count).map((r) => ({
+      key: r.id, pos: r.pos, name: r.name, sub: r.uids.map(name).join(', '), score: r.thru ? toPar(r.toPar) : '', under: r.thru > 0 && r.toPar < 0,
+      thru: thruText(r.thru, n), holes: r.holes, total: r.thru ? String(r.total) : '',
+    }));
+    if (!rows.length) return [{ kind: 'empty', text: 'Teams appear once the host makes them' }];
+    const ms = e.opts.h2h ? teamMatches(e.format, e.groups, cards, c, e.handicaps, count).map((m) => ({ key: m.a.id, a: m.a.name, b: m.b.name, label: m.label, up: m.up, done: m.done })) : [];
+    return [...tables(rows, e.handicaps ? 'Net' : 'Par', 'Team', count), ...versus(ms)];
+  }
+  if (e.format === 'skins') {
+    const sk = skins(all, c, e.handicaps, e.opts.carry);
+    const rows = rank(all.map((x) => ({ x, thru: cardLine(x, c, false).thru, won: sk.won[x.uid] ?? 0 })), (r) => -r.won, (r) => r.thru).map((r) => ({
+      key: r.x.uid, pos: r.pos, name: name(r.x.uid), score: String(r.won), under: false, thru: thruText(r.thru, n),
+      holes: r.x.strokes.map((v) => v || null), won: c.par.map((_, i) => sk.holes[i]?.winner === r.x.uid), total: r.thru ? String(cardLine(r.x, c, false).gross) : '',
+    }));
+    return tables(rows, 'Skins');
+  }
+  const points = e.format === 'stableford';
+  const rows = leaderboard(e.format, all, c, e.handicaps).map((r) => {
+    const tp = e.handicaps ? r.netToPar : r.grossToPar;
+    return {
+      key: r.uid, pos: r.pos, name: name(r.uid), score: points ? String(r.points) : r.thru ? toPar(tp) : '', under: !points && r.thru > 0 && tp < 0,
+      thru: thruText(r.thru, n), holes: byUid[r.uid].strokes.map((v) => v || null), total: r.gross ? String(r.gross) : '',
+    };
+  });
+  return tables(rows, points ? 'Pts' : e.handicaps ? 'Net' : 'Par');
+}
+
 export function ScoreboardView({ e, cards, name }: { e: Ev; cards: Record<string, Card>; name: (u: string) => string }) {
   const now = useClock();
   const [page, setPage] = useState(0);
-
-  const count = e.format === 'match' ? Math.ceil(e.groups.reduce((n, g) => n + Math.floor(g.uids.length / 2), 0) / 8) : Math.ceil(e.memberUids.length / ROWS);
+  const screens = screensFor(e, cards, name);
+  const count = screens.length;
   useEffect(() => {
     if (count <= 1) return setPage(0);
     const t = setInterval(() => setPage((p) => (p + 1) % count), PAGE_MS);
@@ -59,11 +122,9 @@ export function ScoreboardView({ e, cards, name }: { e: Ev; cards: Record<string
   }, [count]);
 
   const fullScreen = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
-
   const c = e.course;
-  const n = c.par.length;
-  const all: Card[] = e.memberUids.map((u) => cards[u] ?? { uid: u, index: null, strokes: Array(n).fill(0) });
-  const p = Math.min(page, Math.max(0, count - 1));
+  const screen = screens[Math.min(page, count - 1)];
+  const cup = e.format === 'ryder' && e.ryder?.matches.length ? ryderPoints(e.ryder, cards, c, e.handicaps) : null;
 
   return (
     <div className="flex h-dvh cursor-none flex-col overflow-hidden bg-bg text-cream select-none" onDoubleClick={fullScreen}>
@@ -83,31 +144,40 @@ export function ScoreboardView({ e, cards, name }: { e: Ev; cards: Record<string
         </div>
       </header>
 
+      {cup && e.ryder && (
+        <div className="grid h-[14vh] shrink-0 grid-cols-[1fr_auto_1fr] items-center border-b border-line">
+          {([0, 1] as const).map((k) => (
+            <div key={k} className={'flex h-full items-center gap-[2vw] px-[3vw] text-white ' + (k ? 'order-3 flex-row-reverse' : '')} style={{ background: TEAM_COLORS[k] }}>
+              <span className="min-w-0 flex-1 truncate font-display text-[5vh]" style={{ textAlign: k ? 'right' : 'left' }}>{e.ryder!.teams[k]}</span>
+              <span className="font-display text-[9vh] leading-none tabular-nums">{pts(cup.points[k])}</span>
+            </div>
+          ))}
+          <div className="order-2 px-[2vw] text-center text-[2.2vh] text-gray-l">
+            <p>{pts(cup.toWin)} to win</p>
+            {(cup.projected[0] !== cup.points[0] || cup.projected[1] !== cup.points[1]) && <p className="tabular-nums">Projected {pts(cup.projected[0])}–{pts(cup.projected[1])}</p>}
+          </div>
+        </div>
+      )}
+
       <main className="min-h-0 flex-1 px-[2vw] pt-[1.5vh]">
-        {!e.memberUids.length ? (
-          <p className="pt-[20vh] text-center text-[4vh] text-gray-l">Waiting for golfers to join</p>
-        ) : e.format === 'match' ? (
-          <Matches e={e} all={all} name={name} page={p} />
-        ) : (
-          <Board e={e} all={all} name={name} page={p} />
-        )}
+        {screen.kind === 'empty' && <p className="pt-[20vh] text-center text-[4vh] text-gray-l">{screen.text}</p>}
+        {screen.kind === 'table' && <Table e={e} s={screen} />}
+        {screen.kind === 'versus' && <VersusList items={screen.items} ryder={!!cup} />}
       </main>
 
       <footer className="flex h-[4vh] shrink-0 items-center justify-between px-[2vw] text-[1.8vh] text-gray-l">
         <span>Scores update live as golfers enter them</span>
-        {count > 1 && <span className="tabular-nums">Page {p + 1} of {count}</span>}
+        {count > 1 && <span className="tabular-nums">Page {Math.min(page, count - 1) + 1} of {count}</span>}
       </footer>
     </div>
   );
 }
 
-function Board({ e, all, name, page }: { e: Ev; all: Card[]; name: (u: string) => string; page: number }) {
+function Table({ e, s }: { e: Ev; s: Extract<Screen, { kind: 'table' }> }) {
   const c = e.course;
   const n = c.par.length;
-  const points = e.format === 'stableford';
-  const rows = leaderboard(e.format, all, c, e.handicaps).slice(page * ROWS, page * ROWS + ROWS);
-  const byUid = Object.fromEntries(all.map((x) => [x.uid, x]));
   const cell = 'px-[0.3vw] text-center';
+  const team = s.rows.some((r) => r.sub);
   return (
     <table className="w-full table-fixed text-[2.6vh] tabular-nums">
       <colgroup>
@@ -121,57 +191,64 @@ function Board({ e, all, name, page }: { e: Ev; all: Card[]; name: (u: string) =
       <thead>
         <tr className="h-[5vh] text-[2.2vh] text-gray-l">
           <th className="text-left font-medium">Pos</th>
-          <th className="text-left font-medium">Golfer</th>
-          <th className="text-center font-medium">{points ? 'Pts' : e.handicaps ? 'Net' : 'Par'}</th>
+          <th className="text-left font-medium">{s.nameLabel}</th>
+          <th className="text-center font-medium">{s.scoreLabel}</th>
           <th className="text-center font-medium">Thru</th>
           {c.par.map((p, i) => (
             <th key={i} className={cell + ' font-medium ' + (n === 18 && i === 9 ? 'border-l border-line' : '')}>
               <span className="block">{i + 1}</span>
-              <span className="block text-[1.7vh] text-gray">{p}</span>
+              <span className="block text-[1.7vh] text-gray">{p * s.parTimes}</span>
             </th>
           ))}
           <th className="text-center font-medium">Tot</th>
         </tr>
       </thead>
       <tbody>
-        {rows.map((r, k) => {
-          const score = points ? String(r.points) : r.thru ? toPar(e.handicaps ? r.netToPar : r.grossToPar) : '';
-          const under = !points && r.thru > 0 && (e.handicaps ? r.netToPar : r.grossToPar) < 0;
-          return (
-            <tr key={r.uid} className={'h-[6.3vh] border-t border-line ' + (k % 2 ? 'bg-tint' : '')}>
-              <td className="text-gray-l">{r.pos}</td>
-              <td className="truncate pr-[1vw] font-semibold">{name(r.uid)}</td>
-              <td className={'text-center text-[3.2vh] font-bold ' + (under ? 'text-up' : '')}>{score}</td>
-              <td className="text-center text-gray-l">{r.thru === n ? 'F' : r.thru || ''}</td>
-              {c.par.map((p, i) => {
-                const s = byUid[r.uid].strokes[i] || 0;
-                return (
-                  <td key={i} className={cell + (n === 18 && i === 9 ? ' border-l border-line' : '')}>
-                    {s > 0 && <span className={'inline-flex h-[4vh] w-[4vh] items-center justify-center ' + strokeShape(s, p)}>{s}</span>}
-                  </td>
-                );
-              })}
-              <td className="text-center font-semibold">{r.gross || ''}</td>
-            </tr>
-          );
-        })}
+        {s.rows.map((r, k) => (
+          <tr key={r.key} className={(team ? 'h-[7.5vh] ' : 'h-[6.3vh] ') + 'border-t border-line ' + (k % 2 ? 'bg-tint' : '')}>
+            <td className="text-gray-l">{r.pos}</td>
+            <td className="truncate pr-[1vw]">
+              <span className="block truncate font-semibold">{r.name}</span>
+              {r.sub && <span className="block truncate text-[1.8vh] text-gray-l">{r.sub}</span>}
+            </td>
+            <td className={'text-center text-[3.2vh] font-bold ' + (r.under ? 'text-up' : '')}>{r.score}</td>
+            <td className="text-center text-gray-l">{r.thru}</td>
+            {c.par.map((p, i) => {
+              const v = r.holes[i];
+              return (
+                <td key={i} className={cell + (n === 18 && i === 9 ? ' border-l border-line' : '')}>
+                  {v != null && (
+                    <span className={'inline-flex h-[4vh] w-[4vh] items-center justify-center ' + (r.won?.[i] ? 'rounded-[0.6vh] bg-gold font-bold text-white' : strokeShape(v, p * s.parTimes))}>{v}</span>
+                  )}
+                </td>
+              );
+            })}
+            <td className="text-center font-semibold">{r.total}</td>
+          </tr>
+        ))}
       </tbody>
     </table>
   );
 }
 
-function Matches({ e, all, name, page }: { e: Ev; all: Card[]; name: (u: string) => string; page: number }) {
-  const ms = matches(e.groups, Object.fromEntries(all.map((x) => [x.uid, x])), e.course, e.handicaps).slice(page * 8, page * 8 + 8);
-  if (!ms.length) return <p className="pt-[20vh] text-center text-[4vh] text-gray-l">Matches appear once the host makes groups</p>;
+function VersusList({ items, ryder }: { items: Versus[]; ryder: boolean }) {
+  const lead = (up: number) => (up > 0 ? 0 : up < 0 ? 1 : null);
   return (
-    <div className="grid grid-cols-2 gap-[2vh] pt-[1vh]">
-      {ms.map((m) => (
-        <div key={m.a + m.b} className="grid h-[17vh] grid-cols-[1fr_auto_1fr] items-center gap-[1.5vw] rounded-[1vh] border border-line bg-bg2 px-[2vw] text-[3.2vh]">
-          <span className={'truncate ' + (m.up > 0 ? 'font-bold' : 'text-gray-l')}>{name(m.a)}</span>
-          <span className={'rounded-[0.8vh] px-[1.5vw] py-[1vh] text-center text-[3vh] font-bold tabular-nums ' + (m.done ? 'bg-green text-white' : 'bg-bg3')}>{m.label}</span>
-          <span className={'truncate text-right ' + (m.up < 0 ? 'font-bold' : 'text-gray-l')}>{name(m.b)}</span>
-        </div>
-      ))}
+    <div className="grid grid-cols-2 gap-[1.6vh] pt-[0.5vh]">
+      {items.map((m) => {
+        const k = lead(m.up);
+        const badge = ryder && k != null ? { background: TEAM_COLORS[k], color: '#fff' } : undefined;
+        return (
+          <div key={m.key} className={'flex flex-col justify-center rounded-[1vh] border border-line bg-bg2 px-[2vw] ' + (ryder ? 'h-[13vh]' : 'h-[17vh]')}>
+            {m.title && <p className="mb-[0.6vh] truncate text-[1.8vh] text-gray-l">{m.title}</p>}
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-[1.5vw] text-[3vh]">
+              <span className={'truncate ' + (m.up > 0 ? 'font-bold' : 'text-gray-l')}>{m.a}</span>
+              <span style={badge} className={'rounded-[0.8vh] px-[1.5vw] py-[0.8vh] text-center text-[2.8vh] font-bold tabular-nums ' + (badge ? '' : m.done ? 'bg-green text-white' : 'bg-bg3')}>{m.label}</span>
+              <span className={'truncate text-right ' + (m.up < 0 ? 'font-bold' : 'text-gray-l')}>{m.b}</span>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
