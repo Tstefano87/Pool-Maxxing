@@ -3,16 +3,19 @@
 //   events/{id}/cards/{id}   a scorecard, updated live as holes are entered: a golfer's (id = uid),
 //                            a scramble team's or a Ryder Cup ball's (ids in the tournament's `shared`)
 //   eventCodes/{code}        { eventId }: finds a private tournament from its access code
+//   screens/{code}           { eventId }: a TV code; screens/{code}/viewers/{uid} the devices showing it
 import {
   arrayRemove, arrayUnion, collection, doc, getDoc, getDocs, onSnapshot, query,
   serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
+import { PROFILES } from '../lib/profiles';
 import { sharedCards, type Ryder } from './formats';
-import { DEFAULT_OPTS, type Card, type Course, type Format, type Group, type Opts } from './scoring';
+import { DEFAULT_OPTS, fitCard, type Card, type Course, type Format, type Group, type Opts } from './scoring';
 
 export const EVENTS = 'events';
 export const EVENT_CODES = 'eventCodes';
+export const SCREENS = 'screens';
 export const MAX_PLAYERS = 144;
 
 export type Visibility = 'public' | 'private';
@@ -41,6 +44,8 @@ export type EventDoc = {
   ryder: Ryder | null;
   /** Shared card id → golfers who may write it (from the groups or Ryder Cup matches). */
   shared: Record<string, string[]>;
+  /** Code a TV enters at /tv to show the leaderboard without an account; null until the host makes one. */
+  screenCode: string | null;
 };
 
 export type NewEvent = Pick<EventDoc, 'name' | 'visibility' | 'maxPlayers' | 'startsAt' | 'format' | 'handicaps' | 'course' | 'opts' | 'ryder'> & { playing: boolean };
@@ -58,6 +63,17 @@ export function makeAccessCode(randomBytes: (n: number) => Uint8Array = (n) => c
   return code;
 }
 
+const SCREEN_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ';
+export const SCREEN_CODE_RE = /^[ABCDEFGHJKMNPQRSTUVWXYZ]{5}$/;
+export const normalizeScreenCode = (s: string) => s.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 5);
+
+/** 5 letters from 23 (no I, L, O), easy to type with a TV remote: about 6.4 million codes. */
+export function makeScreenCode(randomBytes: (n: number) => Uint8Array = (n) => crypto.getRandomValues(new Uint8Array(n))) {
+  let code = '';
+  while (code.length < 5) for (const b of randomBytes(16)) if (b < 230 && code.length < 5) code += SCREEN_ALPHABET[b % 23]; // 230 = 10 × 23, no bias
+  return code;
+}
+
 export function fromDoc(id: string, d: any): EventDoc {
   return {
     ...d,
@@ -70,6 +86,7 @@ export function fromDoc(id: string, d: any): EventDoc {
     opts: { ...DEFAULT_OPTS, ...d.opts },
     ryder: d.ryder ?? null,
     shared: d.shared ?? {},
+    screenCode: d.screenCode ?? null,
   };
 }
 
@@ -162,30 +179,72 @@ export async function leaveEvent(id: string, uid: string) {
 type Patch = Partial<Pick<EventDoc, 'name' | 'maxPlayers' | 'startsAt' | 'format' | 'handicaps' | 'course' | 'memberUids' | 'groups' | 'status' | 'opts' | 'ryder'>>;
 
 /** Host changes: settings, players, groups and Ryder Cup matches (scorers and shared cards follow them), status. */
-export async function updateEvent(e: EventDoc, patch: Patch) {
+export async function updateEvent(e: EventDoc, patch: Patch, raw: Record<string, unknown> = {}) {
   const next = { ...e, ...patch };
-  const data: Record<string, unknown> = { ...patch, shared: sharedCards(next.format, next.groups, next.ryder) };
+  const data: Record<string, unknown> = { ...patch, ...raw, shared: sharedCards(next.format, next.groups, next.ryder) };
   if (patch.startsAt) data.startsAt = Timestamp.fromDate(patch.startsAt);
   if (patch.groups) data.scorers = scorersOf(patch.groups);
   await updateDoc(doc(db, EVENTS, e.id), data);
 }
 
-/** Takes a golfer out of the tournament, its groups and its Ryder Cup teams and matches. */
-export function withoutGolfer(e: EventDoc, u: string): Patch {
+/** Starts the round. Golfers without an index on their card get the one on their profile, kept
+ *  for this tournament even if they change their profile later (as a real event would). */
+export async function startRound(e: EventDoc, cards: Record<string, Card>, byUid: string) {
+  const need = e.memberUids.filter((u) => cards[u]?.index == null);
+  const found = await Promise.all(need.map((u) => getDoc(doc(db, PROFILES, u)).then((s) => s.data()?.handicapIndex ?? null, () => null)));
+  const batch = writeBatch(db);
+  need.forEach((u, k) => {
+    if (found[k] == null) return;
+    const card = fitCard(cards[u] ?? { uid: u, index: null, strokes: [] }, e.course);
+    batch.set(doc(db, EVENTS, e.id, 'cards', u), { index: found[k], strokes: card.strokes, updatedBy: byUid, updatedAt: serverTimestamp() });
+  });
+  await batch.commit();
+  await updateEvent(e, { status: 'live' });
+}
+
+/** Takes a golfer out of the tournament, its groups and its Ryder Cup teams and matches. The golfer
+ *  list is changed in the database itself, so someone joining at the same moment isn't dropped. */
+export async function removeGolfer(e: EventDoc, u: string) {
   const drop = (xs: string[]) => xs.filter((x) => x !== u);
   const side = { ...e.ryder?.side };
   delete side[u];
-  return {
-    memberUids: drop(e.memberUids),
+  await updateEvent(e, {
     groups: e.groups.map((g) => ({ ...g, uids: drop(g.uids), scorerUid: g.scorerUid === u ? drop(g.uids)[0] ?? '' : g.scorerUid })),
     ...(e.ryder && { ryder: { ...e.ryder, side, matches: e.ryder.matches.map((m) => ({ ...m, a: drop(m.a), b: drop(m.b) })) } }),
-  };
+  }, { memberUids: arrayRemove(u) });
+}
+
+/** Host: gives the tournament a new TV code and retires the old one, so TVs on it stop updating. */
+export async function newScreenCode(e: EventDoc) {
+  for (let attempt = 0; ; attempt++) {
+    const code = makeScreenCode();
+    const batch = writeBatch(db);
+    batch.update(doc(db, EVENTS, e.id), { screenCode: code });
+    batch.set(doc(db, SCREENS, code), { eventId: e.id });
+    if (e.screenCode) batch.delete(doc(db, SCREENS, e.screenCode));
+    try {
+      return await batch.commit();
+    } catch (err: any) {
+      if (err?.code !== 'permission-denied' || attempt >= 3) throw err; // a taken code is refused: draw another
+    }
+  }
+}
+
+/** A TV: finds the tournament for a code and signs this device up to show it. Null if there's no such code. */
+export async function openScreen(raw: string, uid: string) {
+  const code = normalizeScreenCode(raw);
+  if (!SCREEN_CODE_RE.test(code)) return null;
+  const s = await getDoc(doc(db, SCREENS, code));
+  if (!s.exists()) return null;
+  await setDoc(doc(db, SCREENS, code, 'viewers', uid), { at: serverTimestamp() });
+  return s.data().eventId as string;
 }
 
 export async function deleteEvent(e: EventDoc) {
   const batch = writeBatch(db);
   for (const c of (await getDocs(collection(db, EVENTS, e.id, 'cards'))).docs) batch.delete(c.ref);
   if (e.accessCode) batch.delete(doc(db, EVENT_CODES, e.accessCode));
+  if (e.screenCode) batch.delete(doc(db, SCREENS, e.screenCode));
   batch.delete(doc(db, EVENTS, e.id));
   await batch.commit();
 }

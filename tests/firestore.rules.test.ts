@@ -31,7 +31,8 @@ describe('profiles', () => {
       return b.commit();
     };
     await assertFails(make({ email: 'ann@x.test' }));
-    await assertSucceeds(make({}));
+    await assertFails(make({ handicapIndex: 99 }));
+    await assertSucceeds(make({ handicapIndex: 12.4 }));
   });
 });
 
@@ -167,5 +168,63 @@ describe('scorecards', () => {
   });
   it('anyone who can see the tournament watches the scores', async () => {
     await assertSucceeds(getDocs(collection(user('zed'), 'events/e/cards')));
+  });
+});
+
+describe('TV codes', () => {
+  const tv = (uid: string) => env.authenticatedContext(uid, { firebase: { sign_in_provider: 'anonymous' } }).firestore();
+  const giveCode = (db: any, code: string, old?: string, eventId = 'priv') => {
+    const b = writeBatch(db);
+    b.update(doc(db, 'events/' + eventId), { screenCode: code });
+    b.set(doc(db, 'screens/' + code), { eventId });
+    if (old) b.delete(doc(db, 'screens/' + old));
+    return b.commit();
+  };
+  const watch = (uid: string, code: string) => setDoc(doc(tv(uid), `screens/${code}/viewers/${uid}`), { at: serverTimestamp() });
+  beforeEach(() =>
+    seed(async (db) => {
+      await setDoc(doc(db, 'events/priv'), eventData({ visibility: 'private', accessCode: 'ABCDEFGH', memberUids: ['ann', 'bob'], createdAt: Timestamp.now() }));
+      await setDoc(doc(db, 'events/other'), eventData({ createdAt: Timestamp.now() }));
+      await setDoc(doc(db, 'events/priv/cards/bob'), card('bob', { updatedAt: Timestamp.now() }));
+      await setDoc(doc(db, 'profiles/bob'), { uid: 'bob', firstName: 'Bob', lastName: '', username: 'bob', photoUrl: null });
+    }),
+  );
+
+  it('only the host makes one, claiming it in the same write', async () => {
+    await assertFails(giveCode(user('bob'), 'TVCDE'));
+    await assertFails(setDoc(doc(user('ann'), 'screens/TVCDE'), { eventId: 'priv' })); // the tournament must point at it
+    await assertFails(giveCode(user('ann'), 'TVCD1')); // letters only
+    await assertSucceeds(giveCode(user('ann'), 'TVCDE'));
+    await assertFails(giveCode(user('ann'), 'TVCDE', undefined, 'other')); // taken
+    await assertFails(setDoc(doc(user('ann'), 'events/new'), eventData({ screenCode: 'QWERT' })));
+  });
+
+  it('a TV with the code sees that leaderboard and nothing else', async () => {
+    await giveCode(user('ann'), 'TVCDE');
+    const db = tv('tv1');
+    await assertFails(getDoc(doc(db, 'events/priv')));
+    await assertFails(getDocs(collection(db, 'events/priv/cards')));
+    await assertFails(watch('tv1', 'WRONG'));
+    await assertFails(setDoc(doc(db, 'screens/TVCDE/viewers/tv2'), { at: serverTimestamp() })); // only itself
+    await assertSucceeds(watch('tv1', 'TVCDE'));
+    await assertSucceeds(watch('tv1', 'TVCDE')); // again, after a reload
+    await assertSucceeds(getDoc(doc(db, 'events/priv')));
+    await assertSucceeds(getDocs(collection(db, 'events/priv/cards')));
+    await assertSucceeds(getDoc(doc(db, 'profiles/bob')));
+    await assertFails(getDocs(collection(db, 'screens')));
+    await assertFails(getDoc(doc(db, 'events/other'))); // public tournaments still need an account
+    await assertFails(setDoc(doc(db, 'events/priv/cards/bob'), card('tv1')));
+    await assertFails(updateDoc(doc(db, 'events/priv'), { memberUids: ['ann', 'bob', 'tv1'], lastJoin: { uid: 'tv1', code: 'ABCDEFGH' } }));
+  });
+
+  it('a new code cuts off TVs on the old one', async () => {
+    await giveCode(user('ann'), 'TVCDE');
+    await watch('tv1', 'TVCDE');
+    await assertSucceeds(getDoc(doc(tv('tv1'), 'events/priv')));
+    await assertSucceeds(giveCode(user('ann'), 'NEWCD', 'TVCDE'));
+    await assertFails(getDoc(doc(tv('tv1'), 'events/priv')));
+    await assertFails(watch('tv1', 'TVCDE'));
+    await assertSucceeds(watch('tv1', 'NEWCD'));
+    await assertSucceeds(getDoc(doc(tv('tv1'), 'events/priv')));
   });
 });

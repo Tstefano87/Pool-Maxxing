@@ -8,6 +8,7 @@ import LoginPage from './pages/LoginPage';
 import TournamentsPage from './pages/TournamentsPage';
 const TournamentPage = lazy(() => import('./pages/TournamentPage'));
 const ScoreboardPage = lazy(() => import('./pages/ScoreboardPage'));
+const TvPage = lazy(() => import('./pages/TvPage'));
 const CreateTournamentPage = lazy(() => import('./pages/CreateTournamentPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const HelpPage = lazy(() => import('./pages/HelpPage'));
@@ -23,6 +24,7 @@ export default function App() {
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/t/:id/tv" element={<RequireAuth><ScoreboardPage /></RequireAuth>} />
+              <Route path="/tv/:code?" element={<TvPage />} />
               <Route element={<RequireAuth><AppShell /></RequireAuth>}>
                 <Route index element={<TournamentsPage />} />
                 <Route path="new" element={<CreateTournamentPage />} />

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NavLink, useParams } from 'react-router';
+import { NavLink, useNavigate, useParams } from 'react-router';
 import { Alert, Button } from '@mui/material';
 import TvRounded from '@mui/icons-material/TvRounded';
 import { PageHeader } from '../components/AppShell';
@@ -11,10 +11,12 @@ import { Leaderboard } from '../scoreboard/Leaderboard';
 import { Manage } from '../scoreboard/Manage';
 import { ScoreEntry, scorableUids } from '../scoreboard/ScoreEntry';
 import { FORMATS } from '../scoreboard/scoring';
+import { TvCode } from '../scoreboard/TvCode';
 import { StatusChip, when } from './TournamentsPage';
 
 export default function TournamentPage() {
   const { id, tab } = useParams();
+  const navigate = useNavigate();
   const { session } = useAuth();
   const me = session!.uid;
   const { event: e, cards } = useEvent(id);
@@ -73,7 +75,17 @@ export default function TournamentPage() {
         action={
           <span className="flex flex-wrap items-center gap-3">
             <StatusChip e={e} />
-            <Button component="a" href={'/t/' + e.id + '/tv'} target="_blank" rel="noopener" color="inherit" startIcon={<TvRounded />}>Scoreboard mode</Button>
+            <Button
+              color="inherit" startIcon={<TvRounded />}
+              onClick={() => {
+                // Full screen needs the click itself; the board then takes over this tab until Esc.
+                document.documentElement.requestFullscreen?.().catch(() => {});
+                navigate('/t/' + e.id + '/tv', { state: { exitTo: '/t/' + e.id } });
+              }}
+            >
+              Scoreboard mode
+            </Button>
+            <TvCode e={e} isHost={isHost} />
             {join}
           </span>
         }
@@ -98,7 +110,7 @@ export default function TournamentPage() {
 
       {view === 'board' && <Leaderboard e={e} cards={cards} names={names} me={me} />}
       {view === 'card' && <ScoreEntry e={e} cards={cards} me={me} name={names.name} />}
-      {view === 'manage' && <Manage key={e.id} e={e} cards={cards} name={names.name} />}
+      {view === 'manage' && <Manage key={e.id} e={e} cards={cards} name={names.name} me={me} />}
     </section>
   );
 }

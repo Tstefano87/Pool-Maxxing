@@ -7,6 +7,8 @@ export type Profile = {
   lastName: string;
   username: string; // lowercase; can't be changed after sign-up
   photoUrl: string | null;
+  /** World Handicap System index, e.g. 12.4; plus handicaps are negative. Missing on older profiles. */
+  handicapIndex?: number | null;
 };
 
 export type ProfileFields = Pick<Profile, 'firstName' | 'lastName' | 'username' | 'photoUrl'>;
@@ -14,6 +16,13 @@ export type ProfileErrors = Partial<Record<keyof ProfileFields, string>>;
 
 export const USERNAME_RE = /^[a-z0-9_]{3,20}$/;
 export const NAME_MAX = 50;
+
+/** A typed handicap index: null when blank, undefined when it isn't one (outside -10 to 54). */
+export function parseHandicapIndex(s: string): number | null | undefined {
+  if (!s.trim()) return null;
+  const v = Math.round(Number(s.replace('+', '-')) * 10) / 10; // a "+2.1" handicap is stored as -2.1
+  return Number.isFinite(v) && v >= -10 && v <= 54 ? v : undefined;
+}
 
 export const normalizeUsername = (s: string) => s.trim().toLowerCase();
 

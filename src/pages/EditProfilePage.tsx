@@ -4,15 +4,15 @@ import { Alert, Button, Dialog, DialogActions, DialogContent, DialogTitle, TextF
 import { DeleteRounded } from '@mui/icons-material';
 import { PhotoPicker } from '../components/PhotoPicker';
 import { authMessage, useAuth } from '../hooks/useAuth';
-import { fullName, validateProfile, type ProfileErrors } from '../domain/profile';
+import { fullName, parseHandicapIndex, validateProfile, type ProfileErrors } from '../domain/profile';
 
 export default function EditProfilePage() {
   const { session, saveProfile, deleteAccount, logout } = useAuth();
   const navigate = useNavigate();
   const p = session!.profile;
-  const initial = { firstName: p.firstName, lastName: p.lastName, photoUrl: p.photoUrl || '' };
+  const initial = { firstName: p.firstName, lastName: p.lastName, photoUrl: p.photoUrl || '', handicapIndex: p.handicapIndex == null ? '' : String(p.handicapIndex) };
   const [form, setForm] = useState(initial);
-  const [errs, setErrs] = useState<ProfileErrors>({});
+  const [errs, setErrs] = useState<ProfileErrors & { handicapIndex?: string }>({});
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
@@ -28,13 +28,14 @@ export default function EditProfilePage() {
 
   async function save(e: FormEvent) {
     e.preventDefault();
-    const v = validateProfile({ ...form, username: p.username, photoUrl: form.photoUrl || null });
+    const handicapIndex = parseHandicapIndex(form.handicapIndex);
+    const v = { ...validateProfile({ ...form, username: p.username, photoUrl: form.photoUrl || null }), ...(handicapIndex === undefined && { handicapIndex: 'Use a number from -10 to 54, like 12.4. Leave it blank if you don’t have one.' }) };
     setErrs(v);
     if (Object.keys(v).length) return;
     setSaving(true);
     setErr('');
     try {
-      await saveProfile({ ...form, photoUrl: form.photoUrl || null });
+      await saveProfile({ ...form, photoUrl: form.photoUrl || null, handicapIndex: handicapIndex ?? null });
       navigate('/profile');
     } catch (e) {
       setErr(authMessage(e));
@@ -82,6 +83,15 @@ export default function EditProfilePage() {
               autoComplete="family-name"
               error={!!errs.lastName}
               helperText={errs.lastName}
+            />
+            <TextField
+              label="Handicap index"
+              value={form.handicapIndex}
+              onChange={(e) => set('handicapIndex', e.target.value)}
+              placeholder="12.4"
+              slotProps={{ htmlInput: { inputMode: 'decimal' } }}
+              error={!!errs.handicapIndex}
+              helperText={errs.handicapIndex || 'Used for net scores. A tournament keeps the index you had when its round started.'}
             />
             <div className="sm:col-span-2">
               <TextField label="Email" value={session!.email} disabled helperText="The email you sign in with." />

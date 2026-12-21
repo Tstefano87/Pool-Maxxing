@@ -38,6 +38,9 @@ export type Course = {
 /** A golfer's card. strokes[i] is hole i+1; 0 means not played yet. */
 export type Card = { uid: string; index: number | null; strokes: number[] };
 
+/** The card with one slot per hole of this course: it may have been saved before the host changed the course. */
+export const fitCard = (card: Card, c: Course): Card => ({ ...card, strokes: c.par.map((_, i) => card.strokes[i] ?? 0) });
+
 export type Group = { id: string; name: string; teeTime: string; uids: string[]; scorerUid: string };
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);

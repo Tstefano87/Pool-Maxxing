@@ -101,3 +101,8 @@
   .chip { @apply inline-block max-w-full truncate rounded border border-line bg-tint px-1.5 py-0.5 text-xs leading-tight; }
   .badge { @apply inline-flex min-w-7 items-center justify-center rounded px-1.5 py-0.5 font-mono text-xs; }
 }
+
+/* Scoreboard mode: a new set of holes flips up into place, like a tournament board. */
+@keyframes hole-flip {
+  from { opacity: 0; transform: perspective(40em) rotateX(-80deg); }
+}

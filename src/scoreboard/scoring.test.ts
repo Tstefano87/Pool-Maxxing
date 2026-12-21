@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardLine, courseHandicap, leaderboard, matches, strokesOn, toPar, type Card, type Course } from './scoring';
+import { cardLine, courseHandicap, fitCard, leaderboard, matches, strokesOn, toPar, type Card, type Course } from './scoring';
 
 const par = [4, 4, 3, 5, 4, 4, 3, 5, 4, 4, 4, 3, 5, 4, 4, 3, 5, 4]; // 72
 const hcp = [1, 11, 17, 5, 9, 3, 15, 7, 13, 2, 12, 18, 6, 10, 4, 16, 8, 14];
@@ -35,6 +35,11 @@ describe('cards and leaderboards', () => {
     expect(leaderboard('stableford', cards, course, true)[0].points).toBe(4);
   });
   it('formats to par', () => expect([toPar(-2), toPar(0), toPar(3)]).toEqual(['-2', 'E', '+3']));
+  it('fits a card saved for another course to this one', () => {
+    const nine = { ...course, par: par.slice(0, 9), hcp: [1, 2, 3, 4, 5, 6, 7, 8, 9] };
+    expect(fitCard({ uid: 'a', index: null, strokes: Array(18).fill(4) }, nine).strokes).toHaveLength(9);
+    expect(fitCard({ uid: 'a', index: null, strokes: [5, 4] }, course).strokes).toEqual([5, 4, ...Array(16).fill(0)]);
+  });
 });
 
 describe('match play', () => {

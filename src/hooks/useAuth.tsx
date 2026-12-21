@@ -21,11 +21,11 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { authContinueUrl } from '../lib/hosts';
 import { fullName, type Profile, type ProfileFields } from '../domain/profile';
-import { createProfile, deleteProfileData, isUsernameAvailable, PROFILES, updateProfileFields } from '../lib/profiles';
+import { createProfile, deleteProfileData, isUsernameAvailable, PROFILES, updateProfileFields, type EditableProfile } from '../lib/profiles';
 import { leaveEvent, listMine } from '../scoreboard/events';
 
 // Gates, in order:
-//   signedOut    → no Firebase user
+//   signedOut    → no Firebase user, or an anonymous one (a TV showing a leaderboard, see TvPage)
 //   unverified   → email/password account whose email link hasn't been clicked yet
 //   needsProfile → no profile yet (Google sign-ins)
 //   ready        → session available
@@ -41,7 +41,7 @@ type FirebaseUserValue = {
   signIn: (email: string, password: string, remember: boolean) => Promise<void>;
   signUp: (f: SignUpFields) => Promise<void>;
   completeProfile: (f: ProfileFields) => Promise<void>;
-  saveProfile: (f: Pick<ProfileFields, 'firstName' | 'lastName' | 'photoUrl'>) => Promise<void>;
+  saveProfile: (f: EditableProfile) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   sendReset: (email: string) => Promise<void>;
   resendVerification: () => Promise<void>;
@@ -119,7 +119,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await createProfile(u.uid, f);
   }, []);
 
-  const saveProfile = useCallback(async (f: Pick<ProfileFields, 'firstName' | 'lastName' | 'photoUrl'>) => {
+  const saveProfile = useCallback(async (f: EditableProfile) => {
     const u = auth.currentUser;
     if (!u) throw new Error('Not signed in');
     await updateProfileFields(u.uid, f);
@@ -214,7 +214,7 @@ export function useAuth() {
 
   const status: AuthStatus = !authReady
     ? 'loading'
-    : !fbUser
+    : !fbUser || fbUser.isAnonymous
       ? 'signedOut'
       : !fbUser.emailVerified
         ? 'unverified'
