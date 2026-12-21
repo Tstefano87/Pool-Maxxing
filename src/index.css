@@ -68,6 +68,8 @@
   /* Free stand-ins for masters.com's licensed Tiempos Headline and Benton Sans. */
   --font-display: "Newsreader", "Times New Roman", serif;
   --font-body: "Libre Franklin", Arial, Helvetica, sans-serif;
+  /* The home page's sports-game banners: condensed, but medium weight so it doesn't shout. */
+  --font-game: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
   --font-mono: "Libre Franklin", Arial, Helvetica, sans-serif;
   /* The serif headings read best without the wide tracking Bebas needed. */
   --tracking-wide: 0;
@@ -96,6 +98,8 @@
 @layer components {
   .card { @apply overflow-hidden rounded-[10px] border border-line bg-bg2 shadow-card; }
   .card-hd { @apply flex flex-wrap items-center justify-between gap-2 border-b border-line bg-bg3 px-4 py-2.5; }
+  .font-game { font-weight: 500; letter-spacing: 0.01em; }
+  .game-btn { @apply inline-flex min-h-12 cursor-pointer items-center gap-2 rounded-lg px-5 font-game text-xl transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white; }
   .card-hd h2 { @apply font-display text-lg tracking-wide text-gold; }
   .btn-ghost { @apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md border border-line bg-tint px-3 py-1.5 text-xs text-gray-l transition-colors hover:bg-tint-hi hover:text-cream disabled:cursor-default disabled:opacity-60 disabled:hover:bg-tint disabled:hover:text-gray-l; }
   .chip { @apply inline-block max-w-full truncate rounded border border-line bg-tint px-1.5 py-0.5 text-xs leading-tight; }

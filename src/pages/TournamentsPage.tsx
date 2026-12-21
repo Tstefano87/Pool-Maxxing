@@ -1,9 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router';
 import { Alert, Button, Chip, TextField } from '@mui/material';
-import AddRounded from '@mui/icons-material/AddRounded';
 import GolfCourseRounded from '@mui/icons-material/GolfCourseRounded';
-import { PageHeader } from '../components/AppShell';
+import { HomeBanner, ModeTile, PHOTOS } from '../components/HomeBanner';
 import { authMessage, useAuth } from '../hooks/useAuth';
 import { joinPublic, joinWithCode, listMine, listPublic, type EventDoc } from '../scoreboard/events';
 import { FORMATS } from '../scoreboard/scoring';
@@ -42,6 +41,11 @@ export default function TournamentsPage() {
   const [err, setErr] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState('');
+  const codeRef = useRef<HTMLInputElement>(null);
+  const focusCode = () => {
+    codeRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    codeRef.current?.focus({ preventScroll: true });
+  };
 
   useEffect(() => {
     listMine(uid).then(setMine, (e) => setErr(authMessage(e)));
@@ -63,14 +67,27 @@ export default function TournamentsPage() {
   const open = (pub ?? []).filter((e) => !mineIds.has(e.id));
   const order = { live: 0, open: 1, done: 2 };
   const sorted = [...(mine ?? [])].sort((a, b) => order[a.status] - order[b.status]);
+  const live = sorted.find((e) => e.status === 'live');
+  const playing = live && (live.memberUids.includes(uid) || live.hostUid === uid);
 
   return (
     <section className="max-w-4xl">
-      <PageHeader
-        title="Tournaments"
-        sub="Live leaderboards for your rounds. Golfers enter their own scores as they play."
-        action={<Button component={RouterLink} to="/new" variant="contained" startIcon={<AddRounded />}>New tournament</Button>}
-      />
+      <h1 className="sr-only">Tournaments</h1>
+      <HomeBanner onJoin={focusCode} />
+      <nav aria-label="Ways to play" className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {live ? (
+          <ModeTile to={'/t/' + live.id} photo={PHOTOS.dusk} kicker="Live now" title={live.name} sub={live.course.name} live />
+        ) : (
+          <ModeTile to="#public" photo={PHOTOS.dusk} kicker="Public" title="Find a round" sub="Join an open tournament" />
+        )}
+        {playing ? (
+          <ModeTile to={'/t/' + live.id + '/card'} photo={PHOTOS.flag} kicker="Your card" title="Keep score" sub="One hole at a time" />
+        ) : (
+          <ModeTile to="/new" photo={PHOTOS.flag} kicker="Host" title="Set up a round" sub="Course, format, field" />
+        )}
+        <ModeTile to="/tv" photo={PHOTOS.green} kicker="Clubhouse" title="Show on a TV" sub="Enter a 5-letter code" />
+        <ModeTile to="/help" photo={PHOTOS.links} kicker="How it works" title="Formats" sub="Skins, scramble, Ryder Cup" />
+      </nav>
       {err && <Alert severity="error" variant="outlined" sx={{ mb: 3 }}>{err}</Alert>}
 
       <div className="card mb-5">
@@ -89,7 +106,7 @@ export default function TournamentsPage() {
       </div>
 
       <div className="grid gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <div className="card">
+        <div className="card scroll-mt-6" id="public">
           <div className="card-hd"><h2>Public tournaments</h2></div>
           {pub === null ? (
             <p className="px-4 py-6 text-gray-l">Loading…</p>
@@ -120,7 +137,7 @@ export default function TournamentsPage() {
         >
           <div className="card-hd"><h2>Join with a code</h2></div>
           <div className="flex flex-col gap-3 p-4">
-            <TextField label="Access code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABCD2345" slotProps={{ htmlInput: { maxLength: 9, autoCapitalize: 'characters', spellCheck: false } }} />
+            <TextField label="Access code" value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="ABCD2345" inputRef={codeRef} slotProps={{ htmlInput: { maxLength: 9, autoCapitalize: 'characters', spellCheck: false } }} />
             <Button type="submit" variant="contained" disabled={code.trim().length < 8 || !!busy}>{busy === 'code' ? 'Joining…' : 'Join'}</Button>
           </div>
         </form>
