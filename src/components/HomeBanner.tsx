@@ -4,28 +4,44 @@ import AddRounded from '@mui/icons-material/AddRounded';
 import KeyRounded from '@mui/icons-material/KeyRounded';
 
 // Free photos from Unsplash (unsplash.com/license), loaded from its image CDN at the size shown.
-const unsplash = (id: string, w: number) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=70`;
+export const unsplash = (id: string, w: number) => `https://images.unsplash.com/photo-${id}?auto=format&fit=crop&w=${w}&q=70`;
 export const PHOTOS = {
   hero: '1699058455521-2d3d52e04861', // golfer at dusk, standing right of centre
   dusk: '1696104470342-b1ed3afe8381', // golfer at golden hour
   flag: '1638961500056-155a2c53e328', // red flag on the green
   green: '1709525617656-5498eefc7d03', // green in low sun
   links: '1780702828814-b9ac93cf01a9', // links course with bunkers
+  shadows: '1779565292035-dd2942f7883c', // fairway with long evening shadows
+  swing: '1611374243147-44a702c2d44c', // golfer on the tee, blue sky
+  lush: '1758190153146-a1507e2e000d', // green course and trees
+  woman: '1701428180979-67cf3a5c6ad1', // golfer at the top of her swing
+  sunrise: '1709525617237-778500c895a8', // sun over a fairway
+  trees: '1716464968470-c2162dd998e4', // green ringed by trees
 };
+
+/** A photo banner with a headline: the home page's, and smaller on other pages. */
+export function PhotoBanner({ photo, eyebrow, title, sub, children, small }: { photo: string; eyebrow: string; title: string; sub: string; children?: ReactNode; small?: boolean }) {
+  return (
+    <section
+      className="relative mb-5 overflow-hidden rounded-2xl text-white"
+      style={{ backgroundImage: `${shade}, url(${unsplash(photo, 1600)})`, backgroundSize: 'cover', backgroundPosition: 'center 40%' }}
+    >
+      <div className={'flex max-w-xl flex-col justify-center gap-4 p-6 sm:p-10 ' + (small ? 'min-h-[200px] sm:min-h-[240px]' : 'min-h-[300px] sm:min-h-[360px]')}>
+        <p className="font-game text-lg tracking-wide text-gold-l">{eyebrow}</p>
+        <h1 className={'font-game leading-[0.95] ' + (small ? 'text-4xl sm:text-6xl' : 'text-5xl sm:text-7xl')}>{title}</h1>
+        <p className="max-w-md text-base text-white/85 sm:text-lg">{sub}</p>
+        {children}
+      </div>
+    </section>
+  );
+}
 
 const shade = 'linear-gradient(90deg, rgba(4,14,9,.88) 0%, rgba(4,14,9,.55) 45%, rgba(4,14,9,.05) 100%)';
 
 /** The home page's big banner: a photo, the headline and the two ways in. */
 export function HomeBanner({ onJoin }: { onJoin: () => void }) {
   return (
-    <section
-      className="relative mb-5 overflow-hidden rounded-2xl text-white"
-      style={{ backgroundImage: `${shade}, url(${unsplash(PHOTOS.hero, 1600)})`, backgroundSize: 'cover', backgroundPosition: 'center 40%' }}
-    >
-      <div className="flex min-h-[300px] max-w-xl flex-col justify-center gap-4 p-6 sm:min-h-[360px] sm:p-10">
-        <p className="font-game text-lg tracking-wide text-gold-l">Host a round</p>
-        <h1 className="font-game text-5xl leading-[0.95] sm:text-7xl">New tournament</h1>
-        <p className="max-w-md text-base text-white/85 sm:text-lg">Pick a course, a format and your field. Up to 144 golfers, scored live hole by hole.</p>
+    <PhotoBanner photo={PHOTOS.hero} eyebrow="Host a round" title="New tournament" sub="Pick a course, a format and your field. Up to 144 golfers, scored live hole by hole.">
         <div className="mt-2 flex flex-wrap gap-3">
           <RouterLink to="/new" className="game-btn bg-gold text-[#0b1a12] hover:bg-gold-l">
             <AddRounded /> Create tournament
@@ -34,8 +50,7 @@ export function HomeBanner({ onJoin }: { onJoin: () => void }) {
             <KeyRounded /> Join with code
           </button>
         </div>
-      </div>
-    </section>
+    </PhotoBanner>
   );
 }
 
